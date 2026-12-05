@@ -63,25 +63,19 @@ jobs:
             exit 1
           fi
 
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: packaging
+
       - name: Create binary tarball
         run: |
           name="sweets-${TAG#v}-${{ matrix.arch }}-linux"
           root="$(mktemp -d)"
-          # same layout as nix/package.nix; sweets finds its base config in
-          # ../share/sweets next to the binary. Not stripped, so a panic
-          # backtrace in a user's session log keeps its function names
-          install -Dm755 target/release/sweets target/release/sweets-session \
-            -t "$root/usr/bin"
-          install -Dm644 config/sweets.lua -t "$root/usr/share/sweets"
-          install -Dm644 packaging/man/sweets.1 packaging/man/sweets-session.1 \
-            -t "$root/usr/share/man/man1"
-          install -Dm644 packaging/sweets.desktop packaging/sweets-debug.desktop \
-            -t "$root/usr/share/wayland-sessions"
-          install -Dm644 packaging/systemd/sweets-session.target \
-            -t "$root/usr/lib/systemd/user"
-          install -Dm644 packaging/xdg-desktop-portal/sweets-portals.conf \
-            -t "$root/usr/share/xdg-desktop-portal"
-          install -Dm644 LICENSE -t "$root/usr/share/licenses/sweets"
+          # not stripped, so a panic backtrace in a user's session log keeps
+          # its function names
+          .release-tools/packaging/install-tree "$root"
           mkdir dist
           # usr/ only, so it unpacks straight over /
           tar -C "$root" --owner=0 --group=0 -cJf "dist/$name.tar.xz" usr
@@ -92,6 +86,70 @@ jobs:
         with:
           name: sweets-${{ matrix.arch }}
           path: dist/*
+          if-no-files-found: error
+
+  deb:
+    name: Deb (${{ matrix.suite }}, ${{ matrix.arch }})
+    strategy:
+      matrix:
+        suite: [trixie, sid, noble, resolute]
+        arch: [amd64, arm64]
+        include:
+          - suite: trixie
+            image: debian:trixie
+          - suite: sid
+            image: debian:sid
+          - suite: noble
+            image: ubuntu:24.04
+          - suite: resolute
+            image: ubuntu:26.04
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # a package links against the libraries of the release it was built on
+    container: ${{ matrix.image }}
+    timeout-minutes: 60
+    steps:
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl git pkg-config xz-utils \
+            libcairo2-dev libdrm-dev libegl-dev libgbm-dev libinput-dev \
+            libpango1.0-dev libseat-dev libudev-dev libwayland-dev \
+            libxkbcommon-dev
+          pkg-config --atleast-version=1.23 libinput
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      # rustup, because a distro rustc can be older than rust-version
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --workspace --locked
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: packaging
+
+      - name: Build the package
+        run: .release-tools/packaging/deb/build-deb "${TAG#v}" "${{ matrix.suite }}" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: deb-${{ matrix.suite }}-${{ matrix.arch }}
+          path: dist/*.deb
           if-no-files-found: error
 
   publish:
@@ -112,6 +170,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
+          pattern: sweets-*
           path: dist
           merge-multiple: true
 
@@ -126,9 +185,12 @@ jobs:
       - name: Publish
         run: |
           assets=(dist/*.tar.xz dist/*.tar.xz.sha256sum)
-          # a re-run replaces the assets instead of failing on the release
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" --clobber "${assets[@]}"
+          # a re-run only adds missing assets: downstream packages pin the
+          # checksums of published ones, and a rebuild never matches them
+          if existing="$(gh release view "$TAG" --json assets --jq '.assets[].name')"; then
+            for asset in "${assets[@]}"; do
+              grep -qxF "${asset##*/}" <<< "$existing" || gh release upload "$TAG" "$asset"
+            done
             exit 0
           fi
           flags=()
@@ -139,3 +201,57 @@ jobs:
             --generate-notes \
             "${flags[@]}" \
             "${assets[@]}"
+
+  apt:
+    name: Publish apt repository
+    # build checks the tag matches the version before anything is published
+    needs: [build, deb]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      # the token is scoped to one bucket and cannot list or create buckets
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      R2_DEST: r2:${{ vars.R2_BUCKET }}/deb
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: packaging
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: deb-*
+          path: debs
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y reprepro rclone
+
+      - name: Import the signing key
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [[ -z "$APT_SIGNING_KEY" ]]; then
+            echo "the APT_SIGNING_KEY secret is not set" >&2
+            exit 1
+          fi
+          gpg --batch --import <<< "$APT_SIGNING_KEY"
+
+      - name: Build the repository
+        run: packaging/deb/build-repo debs repo
+
+      - name: Upload
+        run: |
+          # packages before indexes, so no index names a file not there yet;
+          # no-cache stops Cloudflare pairing a new InRelease with old lists
+          rclone copy --checksum --exclude 'dists/**' repo "$R2_DEST"
+          rclone copy --checksum --header-upload 'Cache-Control: no-cache' \
+            repo/dists "$R2_DEST/dists"
+          # then drop what the new indexes no longer name
+          rclone sync --checksum repo "$R2_DEST"

@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Build the signed apt repository served from https://pkg.sweetwm.org/deb.
+# <debs> holds a deb-<suite>-<arch>/ directory per package build, and the
+# signing key must already be in the gpg keyring. The repository is rebuilt
+# from scratch, so it holds only the packages passed in.
+set -euo pipefail
+
+debs="${1:?usage: packaging/deb/build-repo <debs> <outdir>}"
+out="${2:?usage: packaging/deb/build-repo <debs> <outdir>}"
+url=https://pkg.sweetwm.org/deb
+suites=(trixie sid noble resolute)
+
+fpr="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+if [[ -z "$fpr" ]]; then
+  echo "no signing key in the gpg keyring" >&2
+  exit 1
+fi
+work="$(mktemp -d)"
+mkdir -p "$work/conf" "$out"
+
+# versioned by the key's creation date, so a new key upgrades the package
+created="$(gpg --batch --with-colons --list-keys "$fpr" | awk -F: '$1 == "pub" { print $6; exit }')"
+keyring="$work/keyring"
+mkdir -p "$keyring/DEBIAN" "$keyring/usr/share/keyrings"
+gpg --batch --export "$fpr" > "$keyring/usr/share/keyrings/sweets-archive-keyring.gpg"
+cat > "$keyring/DEBIAN/control" <<EOF
+Package: sweets-archive-keyring
+Version: $(date -u -d "@$created" +%Y.%m.%d)
+Architecture: all
+Maintainer: Nauris Steins <me@naurissteins.com>
+Section: misc
+Priority: optional
+Description: GnuPG key for the Sweets apt repository
+ Lets apt verify the packages published at $url.
+EOF
+dpkg-deb --root-owner-group --build "$keyring" "$out/sweets-archive-keyring.deb"
+gpg --batch --armor --export "$fpr" > "$out/sweets-archive-keyring.asc"
+
+for suite in "${suites[@]}"; do
+  cat >> "$work/conf/distributions" <<EOF
+Codename: $suite
+Architectures: amd64 arm64
+Components: main
+SignWith: $fpr
+
+EOF
+  cat > "$out/sweets-$suite.sources" <<EOF
+Types: deb
+URIs: $url
+Suites: $suite
+Components: main
+Signed-By: /usr/share/keyrings/sweets-archive-keyring.gpg
+EOF
+done
+
+for suite in "${suites[@]}"; do
+  # an unmatched glob stays literal and fails the include, so a missing build cannot pass
+  reprepro -b "$work" --outdir "$out" includedeb "$suite" \
+    "$out/sweets-archive-keyring.deb" "$debs"/deb-"$suite"-*/*.deb
+done

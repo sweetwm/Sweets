@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Stage a finished release build under <destdir>/usr, the layout the release
+# archives and the .deb share (nix/package.nix installs the same files).
+# Run from the root of the tree that was built.
+set -euo pipefail
+
+root="${1:?usage: packaging/install-tree <destdir>}"
+
+install -Dm755 target/release/sweets target/release/sweets-session -t "$root/usr/bin"
+# sweets finds its base config in ../share/sweets next to the binary
+install -Dm644 config/sweets.lua -t "$root/usr/share/sweets"
+install -Dm644 packaging/man/sweets.1 packaging/man/sweets-session.1 \
+  -t "$root/usr/share/man/man1"
+install -Dm644 packaging/sweets.desktop packaging/sweets-debug.desktop \
+  -t "$root/usr/share/wayland-sessions"
+install -Dm644 packaging/systemd/sweets-session.target -t "$root/usr/lib/systemd/user"
+install -Dm644 packaging/xdg-desktop-portal/sweets-portals.conf \
+  -t "$root/usr/share/xdg-desktop-portal"
+install -Dm644 LICENSE -t "$root/usr/share/licenses/sweets"
