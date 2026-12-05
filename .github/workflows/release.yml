@@ -276,7 +276,12 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     # a package links against the libraries of the release it was built on
-    container: ${{ matrix.image }}
+    container:
+      image: ${{ matrix.image }}
+      # openSUSE images declare no PATH, and once a step adds to PATH the
+      # runner rebuilds it from the declared one, which loses bash
+      env:
+        PATH: /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
     timeout-minutes: 60
     steps:
       - name: Install build dependencies
