@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Package a finished release build as an RPM for the Fedora release it runs on.
+# Run from the root of the tree that was built.
+set -euo pipefail
+
+version="${1:?usage: packaging/rpm/build-rpm <version> <outdir>}"
+out="${2:?usage: packaging/rpm/build-rpm <version> <outdir>}"
+
+tools="$(dirname "$0")/.."
+root="$(mktemp -d)"
+"$tools/install-tree" "$root"
+
+work="$(mktemp -d)"
+# 0.14.0-beta.5 becomes 0.14.0~beta.5, which sorts before 0.14.0
+rpmbuild -bb \
+  --define "_topdir $work" \
+  --define "sweets_version ${version//-/\~}" \
+  --define "sweets_root $root" \
+  "$tools/rpm/sweets.spec"
+
+mkdir -p "$out"
+cp "$work"/RPMS/*/*.rpm "$out/"

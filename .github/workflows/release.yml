@@ -152,6 +152,59 @@ jobs:
           path: dist/*.deb
           if-no-files-found: error
 
+  rpm:
+    name: RPM (Fedora ${{ matrix.release }}, ${{ matrix.arch }})
+    strategy:
+      matrix:
+        release: [44, 45]
+        arch: [x86_64, aarch64]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    # a package links against the libraries of the release it was built on
+    container: fedora:${{ matrix.release }}
+    timeout-minutes: 60
+    steps:
+      - name: Install build dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            gcc git rpm-build xz pkgconf-pkg-config \
+            'pkgconfig(cairo)' 'pkgconfig(cairo-gobject)' 'pkgconfig(egl)' \
+            'pkgconfig(gbm)' 'pkgconfig(libdrm)' 'pkgconfig(libinput)' \
+            'pkgconfig(libseat)' 'pkgconfig(libudev)' 'pkgconfig(pango)' \
+            'pkgconfig(pangocairo)' 'pkgconfig(wayland-client)' 'pkgconfig(xkbcommon)'
+          pkg-config --atleast-version=1.23 libinput
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Trust the workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build
+        run: cargo build --release --workspace --locked
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: packaging
+
+      - name: Build the package
+        run: .release-tools/packaging/rpm/build-rpm "${TAG#v}" dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: rpm-${{ matrix.release }}-${{ matrix.arch }}
+          path: dist/*.rpm
+          if-no-files-found: error
+
   publish:
     name: Publish Release
     needs: build
@@ -247,11 +300,51 @@ jobs:
         run: packaging/deb/build-repo debs repo
 
       - name: Upload
+        run: packaging/upload-repo repo "$R2_DEST" 'dists/**'
+
+  dnf:
+    name: Publish dnf repository
+    # build checks the tag matches the version before anything is published
+    needs: [build, rpm]
+    runs-on: ubuntu-latest
+    # the signing and indexing tools are Fedora's
+    container: fedora:latest
+    timeout-minutes: 15
+    env:
+      RCLONE_CONFIG_R2_TYPE: s3
+      RCLONE_CONFIG_R2_PROVIDER: Cloudflare
+      RCLONE_CONFIG_R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      RCLONE_CONFIG_R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      RCLONE_CONFIG_R2_ENDPOINT: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com
+      # the token is scoped to one bucket and cannot list or create buckets
+      RCLONE_CONFIG_R2_NO_CHECK_BUCKET: "true"
+      R2_DEST: r2:${{ vars.R2_BUCKET }}/rpm
+    steps:
+      - name: Install tools
+        run: dnf install -y createrepo_c git gnupg2 rclone rpm-sign
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          sparse-checkout: packaging
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: rpm-*
+          path: rpms
+
+      - name: Import the signing key
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: |
-          # packages before indexes, so no index names a file not there yet;
-          # no-cache stops Cloudflare pairing a new InRelease with old lists
-          rclone copy --checksum --exclude 'dists/**' repo "$R2_DEST"
-          rclone copy --checksum --header-upload 'Cache-Control: no-cache' \
-            repo/dists "$R2_DEST/dists"
-          # then drop what the new indexes no longer name
-          rclone sync --checksum repo "$R2_DEST"
+          if [[ -z "$APT_SIGNING_KEY" ]]; then
+            echo "the APT_SIGNING_KEY secret is not set" >&2
+            exit 1
+          fi
+          gpg --batch --import <<< "$APT_SIGNING_KEY"
+
+      - name: Build the repository
+        run: packaging/rpm/build-repo rpms repo
+
+      - name: Upload
+        run: packaging/upload-repo repo "$R2_DEST" '**/repodata/**'

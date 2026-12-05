@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
-# Build the signed apt repository served from https://pkg.sweetwm.org/deb.
-# <debs> holds a deb-<suite>-<arch>/ directory per package build, and the
-# signing key must already be in the gpg keyring. The repository is rebuilt
-# from scratch, so it holds only the packages passed in.
+# Build the signed apt repository served from https://pkg.sweetwm.org/deb
 set -euo pipefail
 
 debs="${1:?usage: packaging/deb/build-repo <debs> <outdir>}"
