@@ -181,8 +181,9 @@ impl OpeningPresentation {
 impl ShellState {
     pub(in crate::shell) fn mark_initial_open_fade(&mut self, id: ViewId) {
         let spec = self.animations.window_open();
-        let eligible =
-            self.window_animations_enabled() && spec.enabled() && self.desktop.is_visible(id);
+        let eligible = self.window_lifecycle_animations_enabled()
+            && spec.enabled()
+            && self.desktop.is_visible(id);
         if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
             view.pending_open_fade = eligible;
             view.pending_restore_fade = false;
@@ -232,7 +233,7 @@ impl ShellState {
             })
             .map(|view| view.id())
             .collect::<Vec<_>>();
-        let enabled = coordinated && self.window_animations_enabled();
+        let animations_enabled = self.window_lifecycle_animations_enabled();
         for view in &mut self.views {
             // Other mapped views may belong to a queued round.
             if added.contains(&view.id()) {
@@ -243,14 +244,14 @@ impl ShellState {
                 view.pending_restore_barrier = None;
             }
         }
-        if !enabled {
+        if !coordinated || !animations_enabled {
             if !added.is_empty() {
                 tracing::debug!(
                     added = ?added,
                     pending = ?pending,
                     coordinated,
                     covering_ready,
-                    animations_enabled = self.window_animations_enabled(),
+                    animations_enabled,
                     "window opening skipped because the round is not a coordinated first map"
                 );
             }
@@ -263,6 +264,9 @@ impl ShellState {
                 continue;
             }
             let restoring = restore_ids.contains(id);
+            if restoring && !self.window_animations_enabled() {
+                continue;
+            }
             // one member's rule never decides whether the whole round is coordinated
             let family = if restoring {
                 sweets_config::WindowAnimationFamily::Minimize

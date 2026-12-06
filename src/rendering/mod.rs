@@ -703,6 +703,15 @@ impl RenderTarget {
     }
 }
 
+struct ScenePreparation {
+    refresh: SnapshotRefresh,
+    openings: Vec<(
+        crate::desktop::ViewId,
+        crate::animation::TransitionGeneration,
+        Option<TransitionRenderOutcome>,
+    )>,
+}
+
 /// whether the opt-in render profile counters are enabled for this session.
 pub(crate) fn profile_render() -> bool {
     std::env::var_os("SWEETS_PROFILE_RENDER")
@@ -773,10 +782,13 @@ impl OutputSceneRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
-        let mut refresh = SnapshotRefresh::new(output.target.is_display());
+        let mut preparation = ScenePreparation {
+            refresh: SnapshotRefresh::new(output.target.is_display()),
+            openings: Vec::new(),
+        };
         let elements =
-            self.prepare_scene_elements(renderer, views, scene, cursor, output, &mut refresh);
-        views.finish_refresh(refresh, &output.into());
+            self.prepare_scene_elements(renderer, views, scene, cursor, output, &mut preparation);
+        views.finish_refresh(preparation.refresh, &output.into());
         elements
     }
 
@@ -787,7 +799,7 @@ impl OutputSceneRenderer {
         scene: &[SceneElement],
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
-        snapshot_refresh: &mut SnapshotRefresh,
+        preparation: &mut ScenePreparation,
     ) -> Vec<SceneRenderElement> {
         let owns_frame = output.target.is_display();
         if owns_frame {
@@ -822,27 +834,12 @@ impl OutputSceneRenderer {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        let mut prepared_openings = scene
-            .iter()
-            .filter_map(|element| match element {
-                SceneElement::OpenFade(open)
-                    if element.visible_on_output(output.name, output.geometry) =>
-                {
-                    let rendered = self.opening.borrow_mut().render(
-                        renderer,
-                        &mut self.animation_snapshots.borrow_mut(),
-                        &self.fill_pixel,
-                        open,
-                        output,
-                    );
-                    Some((open.view_id, open.generation, Some(rendered)))
-                }
-                _ => None,
-            })
-            .collect::<Vec<_>>();
+        if !matches!(output.target, RenderTarget::Projection { .. }) {
+            self.prepare_scene_openings(renderer, scene, output, preparation);
+        }
         // a capture sets no failure flag, so any flag here is the display's
-        let animation_batch_failed =
-            owns_frame && (self.resize.borrow().has_failed() || self.opening.borrow().has_failed());
+        let animation_batch_failed = preparation.refresh.is_enabled()
+            && (self.resize.borrow().has_failed() || self.opening.borrow().has_failed());
         let mut elements = if output.target.includes_cursor() {
             self.cursor_elements(renderer, cursor, output.geometry, output.scale)
         } else {
@@ -857,6 +854,7 @@ impl OutputSceneRenderer {
         let mut queue = scene.iter().cloned().collect::<VecDeque<_>>();
         let mut foreground_fill: Option<(Id, usize, PreparedBorder)> = None;
         while let Some(element) = queue.pop_front() {
+            let snapshot_refresh = &mut preparation.refresh;
             // transition ownership survives output clipping, including a slide
             // whose curve can bring its frozen image back onto the output.
             match &element {
@@ -903,7 +901,7 @@ impl OutputSceneRenderer {
                         run,
                         cursor,
                         output,
-                        snapshot_refresh,
+                        preparation,
                     ));
                 }
                 SceneElement::Blur(effect) => {
@@ -964,7 +962,8 @@ impl OutputSceneRenderer {
                 }
                 SceneElement::OpenFade(open) => {
                     let support = TransitionSupport::of_open(open);
-                    let outcome = prepared_openings
+                    let outcome = preparation
+                        .openings
                         .iter_mut()
                         .find(|(view_id, generation, _)| {
                             *view_id == open.view_id && *generation == open.generation

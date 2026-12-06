@@ -508,10 +508,7 @@ impl ShellState {
         let spec = self.animations.window_move();
         let overview_relayout = source_order.len() == target_order.len()
             && source_order.iter().all(|id| target_order.contains(id))
-            && self.overview_open()
-            && self.overview_presented()
-            && self.presentation.overview.is_none()
-            && self.presentation.pending_overview.is_none()
+            && self.overview_is_settled()
             && self.animations.enabled()
             && changed.iter().all(|member| {
                 self.desktop.output_name_for_view(member.candidate.id)

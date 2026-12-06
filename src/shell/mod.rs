@@ -229,7 +229,7 @@ struct FloatingResize {
 /// one presentation whose view is in the source scene and absent from the target, held from a
 /// renderer-owned image until a barrier releases it
 pub(super) struct OutgoingPresentation {
-    overview_tile: Option<(String, crate::desktop::WorkspaceId)>,
+    overview_tile: Option<overview::OverviewDeparture>,
     view_id: crate::desktop::ViewId,
     output_name: String,
     kind: OutgoingKind,

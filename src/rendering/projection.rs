@@ -16,7 +16,7 @@ use smithay::{
 
 use super::{
     CursorSnapshot, FillRenderElement, OutputSceneRenderer, RenderTarget, SceneOutput,
-    SceneRenderElement, ViewImageCache, color,
+    ScenePreparation, SceneRenderElement, ViewImageCache, color,
     cursor_scale::ScaledXwaylandCursor,
     damage::FullCommitDamage,
     rounding::{
@@ -24,8 +24,8 @@ use super::{
         RoundedSurfaceRenderElement, RoundedTextureRenderElement,
     },
     shadow::ShadowRenderElement,
-    snapshot::SnapshotRefresh,
 };
+use crate::shell::SceneElement;
 
 render_elements! {
     pub(super) ProjectedSource<=GlesRenderer>;
@@ -48,6 +48,7 @@ render_elements! {
     ClippedRoundedSurface=CropRenderElement<RoundedSurfaceRenderElement>,
     FullDamageClippedRoundedSurface=FullCommitDamage<CropRenderElement<RoundedSurfaceRenderElement>>,
     ClippedRoundedSnapshotTexture=CropRenderElement<RoundedTextureRenderElement>,
+    AnimationShader=CropRenderElement<smithay::backend::renderer::gles::element::TextureShaderElement>,
 }
 
 pub(super) type ProjectedRenderElement =
@@ -80,6 +81,49 @@ impl SceneOutput<'_> {
 }
 
 impl OutputSceneRenderer {
+    pub(super) fn prepare_scene_openings(
+        &self,
+        renderer: &mut GlesRenderer,
+        scene: &[SceneElement],
+        output: SceneOutput<'_>,
+        preparation: &mut ScenePreparation,
+    ) {
+        let projected = scene.iter().filter_map(|element| {
+            let SceneElement::Projected(run) = element else {
+                return None;
+            };
+            if run.role.is_preview() || !element.visible_on_output(output.name, output.geometry) {
+                return None;
+            }
+            let (mut derived, _) = output.project(run)?;
+            // only the parent publishes the natural-size sample used to interrupt an opening
+            if output.target == RenderTarget::Display {
+                derived.target = output.target;
+            }
+            Some(run.elements.iter().map(move |element| (element, derived)))
+        });
+        for (element, source) in scene
+            .iter()
+            .map(|element| (element, output))
+            .chain(projected.flatten())
+        {
+            if let SceneElement::OpenFade(open) = element
+                && element.visible_on_output(source.name, source.geometry)
+            {
+                let rendered = self.opening.borrow_mut().render(
+                    renderer,
+                    &mut self.animation_snapshots.borrow_mut(),
+                    &self.fill_pixel,
+                    open,
+                    source,
+                );
+                preparation
+                    .openings
+                    .push((open.view_id, open.generation, Some(rendered)));
+            }
+        }
+    }
+
     // parent display prepares natural-size textures before projected readers borrow them
     pub(super) fn prepare_projected_resizes(
         &self,
@@ -123,7 +167,7 @@ impl OutputSceneRenderer {
         run: &crate::shell::SceneProjectedRun,
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
-        refresh: &mut SnapshotRefresh,
+        preparation: &mut ScenePreparation,
     ) -> Vec<SceneRenderElement> {
         let Some((derived, clip)) = output.project(run) else {
             return Vec::new();
@@ -151,8 +195,14 @@ impl OutputSceneRenderer {
             }
             crate::shell::ProjectionRole::Workspace => None,
         };
-        let prepared =
-            self.prepare_scene_elements(renderer, views, &run.elements, cursor, derived, refresh);
+        let prepared = self.prepare_scene_elements(
+            renderer,
+            views,
+            &run.elements,
+            cursor,
+            derived,
+            preparation,
+        );
         if run.role.is_preview() && prepared.is_empty() {
             return Vec::new();
         }
@@ -207,6 +257,9 @@ impl OutputSceneRenderer {
                     }
                     SceneRenderElement::ClippedRoundedSnapshotTexture(element) => {
                         ProjectedSource::ClippedRoundedSnapshotTexture(element)
+                    }
+                    SceneRenderElement::AnimationShader(element) => {
+                        ProjectedSource::AnimationShader(element)
                     }
                     _ => return None,
                 };

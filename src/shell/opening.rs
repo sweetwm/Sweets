@@ -332,7 +332,7 @@ impl ShellState {
         family: sweets_config::WindowAnimationFamily,
         global: sweets_config::WindowAnimationSpec,
     ) -> Option<(sweets_config::WindowAnimationSpec, bool)> {
-        if !self.window_animations_enabled() || !global.enabled() {
+        if !global.enabled() {
             return None;
         }
         let rule = self

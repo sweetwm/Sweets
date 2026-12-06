@@ -49,6 +49,13 @@ pub(super) fn append(
                 close.effects.clear();
                 run.push(SceneElement::CloseFade(close));
             }
+            SceneElement::OpenFade(mut open) => {
+                open.protocol_blurs.clear();
+                open.blur = None;
+                open.fallback_blur = None;
+                open.destination.protocol_blur = None;
+                run.push(SceneElement::OpenFade(open));
+            }
             SceneElement::Resize(mut resize) => {
                 if strength <= 0.0 {
                     resize.protocol_blurs.clear();

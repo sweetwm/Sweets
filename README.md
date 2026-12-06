@@ -42,7 +42,7 @@ https://github.com/user-attachments/assets/9aed235b-bfbf-4138-8508-a634eaaed3b3
 
 ## Install
 
-[NixOS](https://sweetwm.org/docs/installation/nixos), [Arch Linux](https://sweetwm.org/docs/installation/arch-linux), [FreeBSD](https://sweetwm.org/docs/installation/freebsd), [Debian/Ubuntu](https://sweetwm.org/docs/installation/debian), [Fedora](https://sweetwm.org/docs/installation/fedora) or [Build from source](https://sweetwm.org/docs/installation/build-from-source)
+[Arch Linux](https://sweetwm.org/docs/installation/arch-linux), [NixOS](https://sweetwm.org/docs/installation/nixos), [Fedora](https://sweetwm.org/docs/installation/fedora), [Debian](https://sweetwm.org/docs/installation/debian), [Ubuntu](https://sweetwm.org/docs/installation/ubuntu), [Void Linux](https://sweetwm.org/docs/installation/void-linux), [openSUSE](https://sweetwm.org/docs/installation/opensuse), [FreeBSD](https://sweetwm.org/docs/installation/freebsd), or [Build from source](https://sweetwm.org/docs/installation/build-from-source)
 
 ## Acknowledgements
 Special thanks to [smithay](https://github.com/Smithay/smithay), [niri](https://github.com/niri-wm/niri), [sway](https://github.com/niri-wm/sway), [kwin](https://github.com/KDE/kwin), [labwc](https://github.com/labwc/labwc), [mutter](https://gitlab.gnome.org/GNOME/mutter/), [cosmic-comp](https://github.com/pop-os/cosmic-comp), [hyprland](https://github.com/hyprwm/Hyprland/), [qtile](https://github.com/qtile/qtile)
