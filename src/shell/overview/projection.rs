@@ -1,8 +1,53 @@
+use smithay::utils::{Logical, Rectangle};
+
 use super::{OverviewPresentation, OverviewTile, join};
 use crate::{
-    desktop::ViewId,
-    shell::{SceneElement, ShellState},
+    desktop::{ViewId, overview::TileProjection},
+    layout::LayoutRect,
+    shell::{ProjectionRole, SceneElement, SceneProjectedRun, ShellState},
 };
+
+pub(super) fn expand_drag_source(
+    mut projection: TileProjection,
+    bounds: Rectangle<i32, Logical>,
+) -> TileProjection {
+    let source = Rectangle::new(
+        projection.source.location.into(),
+        projection.source.size.into(),
+    )
+    .merge(bounds);
+    // include popups and shadows without moving the grab point
+    projection.origin = projection.forward(source.loc.to_f64());
+    projection.source = LayoutRect::new(source.loc.into(), source.size.into());
+    projection
+}
+
+pub(super) fn drag_run(
+    output_name: String,
+    projection: TileProjection,
+    elements: Vec<SceneElement>,
+) -> SceneElement {
+    let projection = elements
+        .iter()
+        .filter_map(|element| match element {
+            SceneElement::Surface(surface) => super::spill::surface_bounds(surface),
+            SceneElement::Border(border) => Some(border.geometry),
+            SceneElement::Text(text) => Some(text.clip),
+            SceneElement::Damage(damage) => Some(damage.geometry),
+            _ => None,
+        })
+        .fold(projection, expand_drag_source);
+    let bounds = projection.visibility(Rectangle::new(
+        projection.source.location.into(),
+        projection.source.size.into(),
+    ));
+    SceneElement::Projected(Box::new(SceneProjectedRun {
+        role: ProjectionRole::OverviewDrag { bounds },
+        output_name,
+        projection,
+        elements,
+    }))
+}
 
 impl ShellState {
     pub(in crate::shell) fn project_view_run(
@@ -18,11 +63,24 @@ impl ShellState {
         else {
             return;
         };
-        let mut tile = tile.clone();
         if let Some(projection) = self.overview_ghost_projection(id) {
+            let mut tile = tile.clone();
             tile.projection = projection;
+            join::append(
+                &tile,
+                elements,
+                start,
+                &[],
+                self.overview_effect_strength(
+                    &tile.output_name,
+                    tile.workspace,
+                    !purpose.may_block(),
+                ),
+                true,
+            );
+        } else {
+            self.project_overview_tile(tile, elements, start, purpose);
         }
-        self.project_overview_tile(&tile, elements, start, purpose);
     }
 
     pub(in crate::shell) fn project_overview_hint(
@@ -84,7 +142,7 @@ impl ShellState {
                 selected: false,
                 views: Vec::new(),
             };
-            join::append(&tile, elements, start, &[], 0.0);
+            join::append(&tile, elements, start, &[], 0.0, false);
         } else if outgoing.overview_tile.is_some() {
             elements.truncate(start);
         }
@@ -104,6 +162,7 @@ impl ShellState {
             start,
             &outputs,
             self.overview_effect_strength(&tile.output_name, tile.workspace, !purpose.may_block()),
+            false,
         );
     }
 }

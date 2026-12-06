@@ -427,7 +427,7 @@ impl SceneElement {
     ) -> bool {
         match self {
             Self::Surface(surface) => surface.visible_on_output(output_name, output_geometry),
-            Self::Projected(run) => run.output_name == output_name,
+            Self::Projected(run) => run.visible_on_output(output_name, output_geometry),
             Self::Blur(blur) => {
                 (!blur.exclusive_output || blur.output_name == output_name)
                     && blur.geometry.overlaps(output_geometry)

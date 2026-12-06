@@ -24,6 +24,7 @@ use super::{
         RoundedSurfaceRenderElement, RoundedTextureRenderElement,
     },
     shadow::ShadowRenderElement,
+    snapshot::SnapshotRefresh,
 };
 use crate::shell::SceneElement;
 
@@ -54,23 +55,27 @@ render_elements! {
 pub(super) type ProjectedRenderElement =
     CropRenderElement<RelocateRenderElement<RescaleRenderElement<ProjectedSource>>>;
 
-impl SceneOutput<'_> {
+impl<'a> SceneOutput<'a> {
     pub(super) fn project(
         self,
-        run: &crate::shell::SceneProjectedRun,
+        run: &'a crate::shell::SceneProjectedRun,
     ) -> Option<(Self, Rectangle<i32, Physical>)> {
-        let clip = run
-            .projection
-            .viewport
-            .map(|clip| {
-                Rectangle::new(clip.loc - self.geometry.loc, clip.size)
-                    .to_physical_precise_round(self.scale)
-            })
-            .unwrap_or(run.projection.tile)
-            .intersection(run.projection.tile)?;
+        let clip = if run.role.is_overview_drag() {
+            Rectangle::from_size(self.geometry.size).to_physical_precise_round(self.scale)
+        } else {
+            run.projection
+                .viewport
+                .map(|clip| {
+                    Rectangle::new(clip.loc - self.geometry.loc, clip.size)
+                        .to_physical_precise_round(self.scale)
+                })
+                .unwrap_or(run.projection.tile)
+                .intersection(run.projection.tile)?
+        };
         let source = run.projection.source;
         let projected = Self {
             geometry: Rectangle::new(source.location.into(), source.size.into()),
+            name: &run.output_name,
             target: RenderTarget::Projection {
                 display: self.target == RenderTarget::Display,
             },
@@ -97,7 +102,7 @@ impl OutputSceneRenderer {
             }
             let (mut derived, _) = output.project(run)?;
             // only the parent publishes the natural-size sample used to interrupt an opening
-            if output.target == RenderTarget::Display {
+            if output.target == RenderTarget::Display && run.output_name == output.name {
                 derived.target = output.target;
             }
             Some(run.elements.iter().map(move |element| (element, derived)))
@@ -116,6 +121,7 @@ impl OutputSceneRenderer {
                     &self.fill_pixel,
                     open,
                     source,
+                    output.name,
                 );
                 preparation
                     .openings
@@ -136,7 +142,9 @@ impl OutputSceneRenderer {
             let crate::shell::SceneElement::Projected(run) = element else {
                 continue;
             };
-            if !element.visible_on_output(output.name, output.geometry) {
+            if run.output_name != output.name
+                || !element.visible_on_output(output.name, output.geometry)
+            {
                 continue;
             }
             let source = run.projection.source;
@@ -193,8 +201,12 @@ impl OutputSceneRenderer {
                 }
                 Some(backdrop)
             }
-            crate::shell::ProjectionRole::Workspace => None,
+            crate::shell::ProjectionRole::Workspace
+            | crate::shell::ProjectionRole::OverviewDrag { .. } => None,
         };
+        // neighbouring output reads the carried window without publishing its snapshot
+        let owner_refresh = (run.output_name != output.name)
+            .then(|| std::mem::replace(&mut preparation.refresh, SnapshotRefresh::new(false)));
         let prepared = self.prepare_scene_elements(
             renderer,
             views,
@@ -203,6 +215,9 @@ impl OutputSceneRenderer {
             derived,
             preparation,
         );
+        if let Some(refresh) = owner_refresh {
+            preparation.refresh = refresh;
+        }
         if run.role.is_preview() && prepared.is_empty() {
             return Vec::new();
         }

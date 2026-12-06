@@ -7,6 +7,7 @@ pub(super) fn append(
     start: usize,
     outputs: &[(&str, LayoutRect, f64)],
     strength: f32,
+    dragged: bool,
 ) {
     let source = elements.split_off(start);
     let mut run = Vec::new();
@@ -14,7 +15,7 @@ pub(super) fn append(
         match element {
             SceneElement::Blur(effect) => {
                 if strength > 0.0 {
-                    flush(tile, &mut run, elements, outputs, strength);
+                    flush(tile, &mut run, elements, outputs, strength, dragged);
                     elements.extend(
                         super::blur::project(effect, tile, strength).map(SceneElement::Blur),
                     );
@@ -22,7 +23,7 @@ pub(super) fn append(
             }
             SceneElement::DimAround(mut dim) => {
                 if strength > 0.0 {
-                    flush(tile, &mut run, elements, outputs, strength);
+                    flush(tile, &mut run, elements, outputs, strength, dragged);
                     dim.fade(strength);
                     elements.push(SceneElement::DimAround(dim));
                 }
@@ -36,7 +37,7 @@ pub(super) fn append(
                 surface.protocol_blur = None;
                 run.push(SceneElement::Surface(surface));
                 if !effects.is_empty() {
-                    flush(tile, &mut run, elements, outputs, strength);
+                    flush(tile, &mut run, elements, outputs, strength, dragged);
                     elements.extend(
                         effects
                             .into_iter()
@@ -68,7 +69,7 @@ pub(super) fn append(
             element => run.push(element),
         }
     }
-    flush(tile, &mut run, elements, outputs, strength);
+    flush(tile, &mut run, elements, outputs, strength, dragged);
 }
 
 fn flush(
@@ -77,8 +78,17 @@ fn flush(
     elements: &mut Vec<SceneElement>,
     outputs: &[(&str, LayoutRect, f64)],
     strength: f32,
+    dragged: bool,
 ) {
     if run.is_empty() {
+        return;
+    }
+    if dragged {
+        elements.push(super::projection::drag_run(
+            tile.output_name.clone(),
+            tile.projection,
+            std::mem::take(run),
+        ));
         return;
     }
     let spill = run

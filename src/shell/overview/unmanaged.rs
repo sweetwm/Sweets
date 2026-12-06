@@ -1,4 +1,4 @@
-use super::OverviewPresentation;
+use super::{OverviewPresentation, projection::drag_run, visibility::drag_surface_fragments};
 use crate::{
     desktop::overview::OverviewTile,
     shell::{SceneElement, SceneSurface, ShellState},
@@ -22,24 +22,31 @@ impl ShellState {
     pub(in crate::shell) fn project_unmanaged_surfaces(
         &self,
         overview: Option<&OverviewPresentation>,
-        surfaces: &mut [SceneSurface],
+        surfaces: &mut Vec<SceneSurface>,
     ) {
         let Some(tiles) = overview else {
             return;
         };
-        for surface in surfaces {
+        let outputs = self.overview_outputs();
+        let mut fragments = Vec::new();
+        surfaces.retain_mut(|surface| {
             if let Some(tile) = self.unmanaged_overview_tile(surface, tiles) {
-                let projection = self
+                if let Some(projection) = self
                     .unmanaged_x11_owner(&surface.surface)
                     .and_then(|id| self.overview_ghost_projection(id))
-                    .unwrap_or(tile.projection);
+                {
+                    fragments.extend(drag_surface_fragments(surface, projection, &outputs));
+                    return false;
+                }
                 surface.visibility = surface
                     .visibility
-                    .map(|visibility| projection.visibility(visibility));
+                    .map(|visibility| tile.projection.visibility(visibility));
                 surface.output_name.clone_from(&tile.output_name);
                 surface.exclusive_output = true;
             }
-        }
+            true
+        });
+        surfaces.extend(fragments);
     }
 
     pub(in crate::shell) fn project_unmanaged_element(
@@ -51,14 +58,20 @@ impl ShellState {
         else {
             return SceneElement::Surface(surface);
         };
-        let projection = self
+        if let Some(projection) = self
             .unmanaged_x11_owner(&surface.surface)
             .and_then(|id| self.overview_ghost_projection(id))
-            .unwrap_or(tile.projection);
+        {
+            return drag_run(
+                tile.output_name.clone(),
+                projection,
+                vec![SceneElement::Surface(surface)],
+            );
+        }
         SceneElement::Projected(Box::new(crate::shell::SceneProjectedRun {
             role: crate::shell::ProjectionRole::Workspace,
             output_name: tile.output_name.clone(),
-            projection,
+            projection: tile.projection,
             elements: vec![SceneElement::Surface(surface)],
         }))
     }

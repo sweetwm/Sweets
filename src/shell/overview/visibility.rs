@@ -1,9 +1,34 @@
+use smithay::utils::Rectangle;
+
 use crate::{
-    desktop::ViewId,
+    desktop::{ViewId, overview::TileProjection},
+    layout::LayoutRect,
     shell::{SceneSurface, ShellState},
 };
 
-use super::{OverviewPresentation, spill};
+use super::{OverviewPresentation, projection::expand_drag_source, spill};
+
+pub(super) fn drag_surface_fragments(
+    surface: &SceneSurface,
+    projection: TileProjection,
+    outputs: &[(&str, LayoutRect, f64)],
+) -> Vec<SceneSurface> {
+    let Some(bounds) = spill::surface_bounds(surface) else {
+        return Vec::new();
+    };
+    let visible = expand_drag_source(projection, bounds).visibility(bounds);
+    outputs
+        .iter()
+        .filter_map(|(name, output, _)| {
+            let clip = Rectangle::new(output.location.into(), output.size.into());
+            let mut fragment = surface.clone();
+            fragment.visibility = Some(visible.intersection(clip)?);
+            fragment.output_name = (*name).to_owned();
+            fragment.exclusive_output = true;
+            Some(fragment)
+        })
+        .collect()
+}
 
 impl ShellState {
     pub(in crate::shell) fn project_scene_surfaces(
@@ -17,13 +42,15 @@ impl ShellState {
         else {
             return;
         };
-        let mut tile = tile.clone();
-        if let Some(projection) = self.overview_ghost_projection(id) {
-            tile.projection = projection;
-        }
-        let tile = &tile;
-        let strength = self.overview_effect_strength(&tile.output_name, tile.workspace, false);
         let outputs = self.overview_outputs();
+        if let Some(projection) = self.overview_ghost_projection(id) {
+            *scene = scene
+                .iter()
+                .flat_map(|surface| drag_surface_fragments(surface, projection, &outputs))
+                .collect();
+            return;
+        }
+        let strength = self.overview_effect_strength(&tile.output_name, tile.workspace, false);
         let mut extra: Vec<SceneSurface> = Vec::new();
         for surface in scene.iter_mut() {
             let bounds = spill::surface_bounds(surface);

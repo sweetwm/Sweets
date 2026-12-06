@@ -38,6 +38,7 @@ impl PointerGrab<State> for WindowGrab {
             super::WindowPointMap::Overview { anchor } => {
                 let Some(point) = data.shell.overview_move_point(event.location) else {
                     data.shell.clear_overview_insert_hint();
+                    data.redraw_requested = true;
                     return;
                 };
                 (point, Point::from(point.location) - anchor)
