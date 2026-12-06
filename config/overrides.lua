@@ -569,6 +569,17 @@
 -- to list them. Binding the same key here replaces the default, and
 -- unbinding it with sweets.unbind("KEY") removes it.
 
+-- Binding Overlay (MOD+Shift+/)
+--
+-- sweets.bindings_overlay({
+--     columns = 3,
+--     text = "#E6E9F0",
+--     category_color = "#a6e3a1",
+--     accent = "#b4befe",
+--     background = "#181825",
+--     font = "Monospace 12",
+-- })
+
 -- Cycle through the configured layouts.
 --
 -- sweets.bind("MOD+O", "toggle_overview", "scrolling")

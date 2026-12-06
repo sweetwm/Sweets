@@ -13,6 +13,7 @@ pub struct BindingsOverlayConfig {
     columns: u8,
     background: Rgba,
     text: Rgba,
+    category_color: Rgba,
     accent: Rgba,
     font: Arc<str>,
 }
@@ -29,6 +30,10 @@ impl BindingsOverlayConfig {
 
     pub fn text(&self) -> Rgba {
         self.text
+    }
+
+    pub fn category_color(&self) -> Rgba {
+        self.category_color
     }
 
     pub fn accent(&self) -> Rgba {
@@ -51,6 +56,10 @@ impl BindingsOverlayConfig {
         self.text = color;
     }
 
+    pub(crate) fn set_category_color(&mut self, color: Rgba) {
+        self.category_color = color;
+    }
+
     pub(crate) fn set_accent(&mut self, color: Rgba) {
         self.accent = color;
     }
@@ -66,6 +75,7 @@ impl Default for BindingsOverlayConfig {
             columns: 2,
             background: Rgba::new(0x1c, 0x1f, 0x26, 0xf2),
             text: Rgba::new(0xe6, 0xe9, 0xf0, 0xff),
+            category_color: Rgba::new(0xe6, 0xe9, 0xf0, 0xff),
             accent: Rgba::new(0x7a, 0xa2, 0xf7, 0xff),
             font: Arc::from("Monospace 10"),
         }

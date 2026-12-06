@@ -41,6 +41,9 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         "text" => set_color(value, "bindings_overlay.text", |color| {
             config.bindings_overlay_mut().set_text(color);
         }),
+        "category_color" => set_color(value, "bindings_overlay.category_color", |color| {
+            config.bindings_overlay_mut().set_category_color(color);
+        }),
         "accent" => set_color(value, "bindings_overlay.accent", |color| {
             config.bindings_overlay_mut().set_accent(color);
         }),

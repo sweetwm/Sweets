@@ -96,8 +96,13 @@ struct MeasuredPanel {
 }
 
 struct MeasuredGroup {
-    heading: Option<Layout>,
+    heading: Option<MeasuredHeading>,
     rows: Vec<(Layout, Layout, bool)>,
+}
+
+struct MeasuredHeading {
+    layout: Layout,
+    height: i32,
 }
 
 struct GroupPlacement {
@@ -117,7 +122,7 @@ fn fit_columns(
     let (mut column, mut top, mut shown) = (0, 0, 0);
     let mut placements = Vec::new();
     for (group_index, group) in groups.iter().enumerate() {
-        let heading = i32::from(group.heading.is_some()) * row_height;
+        let heading = group.heading.as_ref().map_or(0, |heading| heading.height);
         let mut start = 0;
         while start < group.rows.len() {
             let mut gap = if heading > 0 && top > 0 {
@@ -202,6 +207,7 @@ fn measure(
         .map_err(|error| format!("creating bindings overlay measurement context: {error}"))?;
     let base = scaled_font(style.font(), scale);
     let title_font = weighted_resized_font(&base, Weight::Bold, 1.15);
+    let heading_font = weighted_resized_font(&base, Weight::Bold, 1.10);
     let trigger_font = weighted_resized_font(&base, Weight::Bold, 1.0);
     let label_font = weighted_resized_font(&base, Weight::Normal, 1.0);
     let line = |text: &str, font, width| {
@@ -226,15 +232,16 @@ fn measure(
         .unwrap_or(scale)
         .clamp(scale, trigger_cap);
     let label_width = (column_width - trigger_width - CELL_GAP * scale).max(scale);
+    let line_padding = ROW_PADDING * 2 * scale;
     let mut line_height = 1;
     let groups = content
         .groups
         .iter()
         .map(|group| {
             let heading = group.heading.as_deref().map(|heading| {
-                let layout = line(heading, &trigger_font, column_width);
-                line_height = line_height.max(layout.pixel_size().1);
-                layout
+                let layout = line(heading, &heading_font, column_width);
+                let height = layout.pixel_size().1.max(1).saturating_add(line_padding);
+                MeasuredHeading { layout, height }
             });
             let rows = group
                 .rows
@@ -251,7 +258,7 @@ fn measure(
             MeasuredGroup { heading, rows }
         })
         .collect::<Vec<_>>();
-    let row_height = line_height.saturating_add(ROW_PADDING * 2 * scale);
+    let row_height = line_height.saturating_add(line_padding);
 
     let maximum_height = ((f64::from(area.h) * MAX_HEIGHT_SHARE) as i32)
         .max(1)
@@ -333,8 +340,15 @@ fn paint(
         let x = left + column_pitch * placement.column as i32;
         let mut y = top + placement.top + ROW_PADDING * scale;
         if let Some(heading) = &group.heading {
-            show(context, heading, x, y, style.text().channels(), 1.0);
-            y += panel.row_height;
+            show(
+                context,
+                &heading.layout,
+                x,
+                y,
+                style.category_color().channels(),
+                1.0,
+            );
+            y += heading.height;
         }
         let label_x = x + panel.trigger_width + CELL_GAP * scale;
         for (trigger, label, described) in &group.rows[placement.rows.clone()] {
@@ -375,7 +389,7 @@ mod tests {
     use pangocairo::pango::{Context, Layout};
     use smithay::utils::{Point, Size};
 
-    use super::{MeasuredGroup, fit_columns, render_bindings};
+    use super::{MeasuredGroup, MeasuredHeading, fit_columns, render_bindings};
     use crate::notify::{
         BindingsContent,
         bindings::{BindingsGroup, BindingsRow},
@@ -386,13 +400,16 @@ mod tests {
     fn a_category_gap_uses_column_space_and_disappears_at_the_top() {
         let layout = Layout::new(&Context::new());
         let groups = [0, 1].map(|_| MeasuredGroup {
-            heading: Some(layout.clone()),
+            heading: Some(MeasuredHeading {
+                layout: layout.clone(),
+                height: 12,
+            }),
             rows: vec![(layout.clone(), layout.clone(), false)],
         });
 
-        let (_, same_column) = fit_columns(&groups, 2, 48, 10, 8);
-        assert_eq!((same_column[1].column, same_column[1].top), (0, 28));
-        let (_, next_column) = fit_columns(&groups, 2, 47, 10, 8);
+        let (_, same_column) = fit_columns(&groups, 2, 52, 10, 8);
+        assert_eq!((same_column[1].column, same_column[1].top), (0, 30));
+        let (_, next_column) = fit_columns(&groups, 2, 51, 10, 8);
         assert_eq!((next_column[1].column, next_column[1].top), (1, 0));
     }
 

@@ -189,7 +189,8 @@ sweets.tabs({
 sweets.bindings_overlay({
     columns = 3,
     text = "#E6E9F0",
-    accent = "#cba6f7",
+    category_color = "#a6e3a1",
+    accent = "#b4befe",
     background = "#181825",
     font = "Monospace 12",
 })
