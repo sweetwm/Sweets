@@ -4188,12 +4188,23 @@ fn the_bindings_overlay_is_validated_at_the_boundary() -> Result<(), sweets_conf
 
     let configured = load_source(
         source(),
-        br##"sweets.bindings_overlay({ columns = 3, background = "#10101080", font = "Sans 12" })"##,
+        br##"
+sweets.bindings_overlay({
+    columns = 3,
+    background = "#10101080",
+    category_color = "#91B5DC80",
+    font = "Sans 12",
+})
+"##,
     )?;
     assert_eq!(configured.bindings_overlay().columns(), 3);
     assert_eq!(
         configured.bindings_overlay().background().channels(),
         [0x10, 0x10, 0x10, 0x80]
+    );
+    assert_eq!(
+        configured.bindings_overlay().category_color().channels(),
+        [0x91, 0xb5, 0xdc, 0x80]
     );
     assert_eq!(configured.bindings_overlay().font(), "Sans 12");
 
@@ -4201,6 +4212,7 @@ fn the_bindings_overlay_is_validated_at_the_boundary() -> Result<(), sweets_conf
         r#"sweets.bindings_overlay({ columns = 0 })"#,
         r#"sweets.bindings_overlay({ columns = 5 })"#,
         r#"sweets.bindings_overlay({ text = "white" })"#,
+        r#"sweets.bindings_overlay({ category_color = "white" })"#,
         r#"sweets.bindings_overlay({ font = " " })"#,
         r#"sweets.bindings_overlay({ page = 1 })"#,
         "sweets.bindings_overlay({}) sweets.bindings_overlay({})",
