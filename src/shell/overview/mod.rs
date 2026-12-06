@@ -31,6 +31,12 @@ use crate::desktop::{ViewId, WorkspaceId, overview::OverviewTile};
 
 pub(in crate::shell) type OverviewPresentation = Vec<OverviewTile>;
 
+pub(super) struct OverviewDeparture {
+    pub(super) output_name: String,
+    pub(super) workspace: crate::desktop::WorkspaceId,
+    pub(super) projection: crate::desktop::overview::TileProjection,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OverviewHit {
     pub(crate) output_name: String,
@@ -64,6 +70,20 @@ pub(in crate::shell) fn move_view_to_tile(
 }
 
 impl ShellState {
+    pub(in crate::shell) fn overview_is_settled(&self) -> bool {
+        self.overview_open()
+            && self.overview_presented()
+            && self.presentation.overview.is_none()
+            && self.presentation.pending_overview.is_none()
+    }
+
+    pub(in crate::shell) fn window_lifecycle_animations_enabled(&self) -> bool {
+        if self.overview_is_settled() && self.overview_drag.is_none() {
+            return self.animations.enabled();
+        }
+        self.window_animations_enabled()
+    }
+
     pub(in crate::shell) fn window_animations_enabled(&self) -> bool {
         if self.overview_open() || self.overview_presented() {
             tracing::debug!(reason = ?OverviewAnimationRefusal::ProjectionOwnsPresentation, "window animation refused");

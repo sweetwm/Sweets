@@ -200,6 +200,8 @@ impl ShellState {
     /// image starts its outward travel, bounded per output so a burst of closes
     /// cannot accumulate renderer images without limit.
     pub(in crate::shell) fn handoff_close_presentations(&mut self, barrier: &Barrier) -> bool {
+        let overview = self.overview_open() || self.overview_presented();
+        let settled_overview = self.overview_is_settled() && self.overview_drag.is_none();
         let mut changed = false;
         let mut running = self
             .presentation
@@ -224,6 +226,15 @@ impl ShellState {
             }
             changed = true;
             if presentation.kind.is_vacated_slot() {
+                return false;
+            }
+            if let Some(tile) = &presentation.overview_tile {
+                if !settled_overview {
+                    tracing::debug!(output = %tile.output_name, view = ?presentation.view_id, "window closing animation refused at Overview handoff");
+                    return false;
+                }
+            } else if overview {
+                tracing::debug!(view = ?presentation.view_id, "window closing animation refused: the source has no Overview tile");
                 return false;
             }
             presentation.barrier = None;

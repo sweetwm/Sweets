@@ -49,15 +49,18 @@ impl ShellState {
         purpose: crate::capture::ScenePurpose,
     ) {
         let Some(tiles) = overview else {
+            if outgoing.overview_tile.is_some() {
+                elements.truncate(start);
+            }
             return;
         };
         let tile = outgoing
             .overview_tile
             .as_ref()
-            .and_then(|(output, workspace)| {
-                tiles
-                    .iter()
-                    .find(|tile| tile.output_name == *output && tile.workspace == *workspace)
+            .and_then(|source| {
+                tiles.iter().find(|tile| {
+                    tile.output_name == source.output_name && tile.workspace == source.workspace
+                })
             })
             .or_else(|| {
                 tiles
@@ -66,6 +69,24 @@ impl ShellState {
             });
         if let Some(tile) = tile {
             self.project_overview_tile(tile, elements, start, purpose);
+        } else if let Some(source) = &outgoing.overview_tile
+            && outgoing.kind().is_closing()
+            && let Some((_, bounds, scale)) = self
+                .overview_outputs()
+                .into_iter()
+                .find(|(output, _, _)| *output == source.output_name)
+        {
+            // an empty tile can disappear at handoff while its last window is still closing
+            let tile = OverviewTile {
+                output_name: source.output_name.clone(),
+                workspace: source.workspace,
+                projection: source.projection.reanchored(bounds, scale),
+                selected: false,
+                views: Vec::new(),
+            };
+            join::append(&tile, elements, start, &[], 0.0);
+        } else if outgoing.overview_tile.is_some() {
+            elements.truncate(start);
         }
     }
 

@@ -43,7 +43,7 @@ pub(super) struct CoverageContext {
 /// what one outgoing image retains beside its pixels
 #[derive(Default)]
 pub(super) struct CapturedVisuals {
-    pub(super) overview_tile: Option<(String, crate::desktop::WorkspaceId)>,
+    pub(super) overview_tile: Option<super::overview::OverviewDeparture>,
     pub(super) effects: Vec<super::SceneBlur>,
     pub(super) shadow: Option<super::SceneBorder>,
     pub(super) dim_around: Option<super::DimAroundRequest>,
@@ -623,18 +623,19 @@ impl ShellState {
         let block_out = self.view_block_out(view_id);
         let captured = self.capture_closing_visuals(view_id, &output_name, &opening)?;
         let close_spec = self.animations.window_close();
-        let selected = self.view_animation_spec(
-            view_id,
-            sweets_config::WindowAnimationFamily::Close,
-            close_spec,
-        );
-        if selected.is_none()
-            && self.animations.enabled()
-            && close_spec.enabled()
-            && !close_spec.duration().is_zero()
-        {
-            debug!(id = ?view_id, "window closing skipped because a window rule turned its animations off");
-        }
+        let selected = if self.window_lifecycle_animations_enabled() && close_spec.enabled() {
+            let selected = self.view_animation_spec(
+                view_id,
+                sweets_config::WindowAnimationFamily::Close,
+                close_spec,
+            );
+            if selected.is_none() && !close_spec.duration().is_zero() {
+                debug!(id = ?view_id, "window closing skipped because a window rule turned its animations off");
+            }
+            selected
+        } else {
+            None
+        };
         let fade_spec =
             selected.map(|(spec, _)| self.resolve_visibility(spec, outer, &output_name, view_id));
         let generation = self.next_generation();
@@ -784,7 +785,11 @@ impl ShellState {
         let overview_tile = self
             .presented_overview()
             .and_then(|tiles| tiles.into_iter().find(|tile| tile.views.contains(&view_id)))
-            .map(|tile| (tile.output_name, tile.workspace));
+            .map(|tile| super::overview::OverviewDeparture {
+                output_name: tile.output_name,
+                workspace: tile.workspace,
+                projection: tile.projection,
+            });
         Some(CapturedVisuals {
             overview_tile,
             tabs,
@@ -1547,9 +1552,9 @@ impl ShellState {
             self.presentation.queued = false;
             let barrier = queued_barrier.unwrap_or_else(|| Barrier::new(false));
             barrier.signal();
-            self.handoff_close_presentations(&barrier);
             self.presentation.release_clients(queued_blocked_clients);
             let workspace = self.handoff_workspace_transitions(&source_order, &target_order, false);
+            self.handoff_close_presentations(&barrier);
             // An empty target set still replaces the captured relayout. Its
             // hidden members must not resume after their outgoing images retire.
             self.settle_window_relayout();
@@ -1884,7 +1889,6 @@ impl ShellState {
             ],
         );
         active.barrier.signal();
-        self.handoff_close_presentations(&active.barrier);
         let scene::TargetMembership {
             order,
             focus,
@@ -1928,6 +1932,7 @@ impl ShellState {
             }
         }
         let workspace = self.handoff_workspace_transitions(&source_order, &target_order, timed_out);
+        self.handoff_close_presentations(&active.barrier);
         let workspace_animation = workspace != super::transition::ownership::WorkspaceHandoff::None;
         let opening_topology = match workspace {
             super::transition::ownership::WorkspaceHandoff::Numbered => {
