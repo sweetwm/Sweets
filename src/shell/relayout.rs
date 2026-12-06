@@ -194,7 +194,10 @@ pub(super) struct RetainedBackground {
 }
 
 pub(super) enum ReadyRelayoutTopology {
-    Stable(Vec<RetainedBackground>),
+    Stable {
+        retained: Vec<RetainedBackground>,
+        opening: bool,
+    },
     Unsafe,
 }
 
@@ -381,9 +384,9 @@ impl ShellState {
         covering_ready: bool,
         layout_reposition: LayoutRepositionPolicy,
     ) -> bool {
-        let (topology_changed, mut retained_background) = match topology {
-            ReadyRelayoutTopology::Stable(retained) => (false, retained),
-            ReadyRelayoutTopology::Unsafe => (true, Vec::new()),
+        let (topology_changed, opening, mut retained_background) = match topology {
+            ReadyRelayoutTopology::Stable { retained, opening } => (false, opening, retained),
+            ReadyRelayoutTopology::Unsafe => (true, false, Vec::new()),
         };
         let changed = candidates
             .into_iter()
@@ -506,7 +509,7 @@ impl ShellState {
         // one family paces every geometry motion, so a round's members share
         // this clock whether they travel, resize, or do both
         let spec = self.animations.window_move();
-        let overview_relayout = source_order.len() == target_order.len()
+        let overview_relayout = (opening || source_order.len() == target_order.len())
             && source_order.iter().all(|id| target_order.contains(id))
             && self.overview_is_settled()
             && self.animations.enabled()

@@ -1983,7 +1983,10 @@ impl ShellState {
                 );
             }
             let topology = if let Some(retained) = workspace_cover {
-                ReadyRelayoutTopology::Stable(retained)
+                ReadyRelayoutTopology::Stable {
+                    retained,
+                    opening: opening_topology,
+                }
             } else if active.topology_changed
                 && !opening_topology
                 && !removal_topology_covered
@@ -1991,16 +1994,19 @@ impl ShellState {
             {
                 ReadyRelayoutTopology::Unsafe
             } else {
-                ReadyRelayoutTopology::Stable(occluded_retention(
-                    &self.desktop,
-                    &source_order,
-                    &target_order,
-                    |id| {
-                        (!active.hidden_departures.contains(&id))
-                            .then(|| self.retainable_presentation(id))
-                            .flatten()
-                    },
-                ))
+                ReadyRelayoutTopology::Stable {
+                    retained: occluded_retention(
+                        &self.desktop,
+                        &source_order,
+                        &target_order,
+                        |id| {
+                            (!active.hidden_departures.contains(&id))
+                                .then(|| self.retainable_presentation(id))
+                                .flatten()
+                        },
+                    ),
+                    opening: opening_topology,
+                }
             };
             // The batch's source frame is drawn after the handoff, so a hidden
             // departure must already be out of that order.
