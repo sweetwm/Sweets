@@ -7,7 +7,10 @@ use smithay::{
 };
 
 use crate::{
-    desktop::{GrabKind, MovePoint, ViewId, overview::OverviewTile},
+    desktop::{
+        GrabKind, MovePoint, ViewId,
+        overview::{OverviewTile, TileProjection},
+    },
     shell::{ShellState, WindowGrabSource, WindowGrabStart, overview::OverviewPresentation},
 };
 
@@ -17,6 +20,7 @@ pub(in crate::shell) struct OverviewDrag {
     workspace: crate::desktop::WorkspaceId,
     anchor: Point<f64, Logical>,
     pointer: Point<f64, Logical>,
+    projection: TileProjection,
     pub(in crate::shell) tiles: OverviewPresentation,
 }
 
@@ -74,6 +78,7 @@ impl ShellState {
             pointer: self
                 .overview_pointer
                 .unwrap_or_else(|| tile.projection.forward(anchor)),
+            projection: tile.projection,
             tiles: grid,
         });
         self.desktop.mark_move_overlay_moved(id);
@@ -122,35 +127,15 @@ impl ShellState {
 }
 
 impl ShellState {
-    pub(in crate::shell) fn overview_ghost_projection(
-        &self,
-        id: ViewId,
-    ) -> Option<crate::desktop::overview::TileProjection> {
+    pub(in crate::shell) fn overview_ghost_projection(&self, id: ViewId) -> Option<TileProjection> {
         if self.overview_drag.is_none() {
             return self.retained_overview_ghost_projection(id);
         }
         let drag = self.overview_drag.as_ref().filter(|drag| drag.view == id)?;
-        let point = drag.pointer;
-        let tiles = self.presented_overview()?;
-        let mut projection = tiles
-            .iter()
-            .find(|tile| tile.output_name == drag.output_name && tile.workspace == drag.workspace)?
-            .projection;
-        let bounds = self.desktop.overview_output_bounds(&drag.output_name)?;
-        let clip = projection.viewport.unwrap_or_else(|| {
-            smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into())
-        });
+        let mut projection = drag.projection;
         projection.source = self.desktop.target(id)?;
-        projection.origin = point - drag.anchor.upscale(projection.scale);
-        projection.viewport = Some(clip);
-        projection.tile = smithay::utils::Rectangle::new(
-            (clip.loc - Point::from(bounds.location))
-                .to_f64()
-                .to_physical_precise_round(projection.output_scale),
-            clip.size
-                .to_f64()
-                .to_physical_precise_round(projection.output_scale),
-        );
+        projection.origin = drag.pointer - drag.anchor.upscale(projection.scale);
+        projection.viewport = None;
         Some(projection)
     }
 }
@@ -219,6 +204,7 @@ mod tests {
                     workspace,
                     anchor,
                     pointer,
+                    projection: source_tile,
                     tiles,
                 });
                 let ghost = shell
@@ -233,14 +219,8 @@ mod tests {
                     target.size.into(),
                 ));
                 assert!(visible.to_f64().contains(pointer));
-                assert!(ghost.tile.size.w > source_tile.tile.size.w);
-                assert_eq!(
-                    ghost.viewport,
-                    Some(smithay::utils::Rectangle::new(
-                        bounds.location.into(),
-                        bounds.size.into()
-                    ))
-                );
+                assert_eq!(ghost.scale, source_tile.scale);
+                assert_eq!(ghost.viewport, None);
             }
         }
     }

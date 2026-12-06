@@ -98,11 +98,11 @@ impl OpeningRenderCache {
         fill: &FillPixel,
         open: &SceneOpenFade,
         output: SceneOutput<'_>,
+        frame_output: &str,
     ) -> TransitionRenderOutcome {
         let key = (open.view_id, open.generation);
         self.live.insert(key);
-        self.active
-            .insert(key, open.destination.output_name.clone());
+        self.active.insert(key, frame_output.to_owned());
         let prepared = match open.effect {
             sweets_config::WindowAnimationType::Fade => {
                 prepare_fade(renderer, snapshots, open, output)
