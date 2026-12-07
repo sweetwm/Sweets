@@ -1446,7 +1446,7 @@ impl ShellState {
             );
             return None;
         }
-        self.qualify_keyboard_output_move(moved, source_output);
+        self.qualify_keyboard_output_moves(moved, source_output);
         self.stage_resize_transaction();
         Some(WorkspaceActionOutcome {
             focus: None,
@@ -1454,14 +1454,20 @@ impl ShellState {
         })
     }
 
-    fn qualify_keyboard_output_move(
+    fn qualify_keyboard_output_moves(
         &mut self,
-        view_id: Option<ViewId>,
+        members: impl IntoIterator<Item = ViewId>,
         source_output: Option<String>,
     ) {
-        let target_output = view_id.and_then(|id| self.desktop.output_name_for_view(id));
-        self.pending_layout_reposition =
-            relayout::keyboard_output_reposition(view_id, source_output.as_deref(), target_output);
+        self.pending_layout_reposition = LayoutRepositionPolicy::Disabled;
+        if let Some(source) = source_output.as_deref() {
+            for view in members {
+                if let Some(destination) = self.desktop.output_name_for_view(view) {
+                    self.presentation
+                        .record_keyboard_output_move(view, source, destination);
+                }
+            }
+        }
     }
 
     pub(crate) fn resize_focused(&mut self, axis: ResizeAxis, direction: ResizeDirection) -> bool {
