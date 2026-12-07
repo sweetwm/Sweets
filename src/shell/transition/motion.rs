@@ -542,7 +542,11 @@ impl crate::shell::ShellState {
         }
     }
 
-    pub(in crate::shell) fn continuing_crossing(&self, view_id: ViewId) -> Option<&str> {
+    pub(in crate::shell) fn continuing_crossing(
+        &self,
+        view_id: ViewId,
+        target_output: &str,
+    ) -> Option<&str> {
         let crossing = self
             .views
             .iter()
@@ -551,7 +555,7 @@ impl crate::shell::ShellState {
             .as_ref()?
             .outputs()
             .crossing_to()?;
-        (self.desktop.output_name_for_view(view_id) == Some(crossing)).then_some(crossing)
+        (crossing == target_output).then_some(crossing)
     }
 
     pub(in crate::shell) fn resume_ownerless_motions(&mut self) -> bool {

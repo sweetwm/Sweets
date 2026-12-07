@@ -1826,6 +1826,7 @@ impl ShellState {
                     source_output,
                     keyboard_crossing: keyboard_move.is_some(),
                     source_visual,
+                    target_output: target.output_name.clone(),
                     target_outer: target.outer,
                     target_content: target.content,
                     target_visual: super::transition::resize::ResizeVisual::from(target_appearance)
@@ -1966,13 +1967,12 @@ impl ShellState {
                 != super::relayout::LayoutRepositionPolicy::DirectManipulation
         {
             let (changed, uncovered): (Vec<_>, Vec<_>) = candidates
-                .iter()
+                .into_iter()
                 .filter(|candidate| {
                     participates_in_relayout(&source_order, candidate.id)
                         || candidate.tab_visibility.is_some()
                 })
                 .filter(|candidate| candidate.changes_geometry())
-                .cloned()
                 .partition(|candidate| {
                     !unfenced_off_output.contains(&candidate.id)
                         || super::audit::covers(
