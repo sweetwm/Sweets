@@ -80,7 +80,6 @@ impl LayoutRepositionPolicy {
     }
 }
 
-#[derive(Clone)]
 pub(super) struct ReadyRelayoutCandidate {
     pub(super) id: ViewId,
     pub(super) source_outer: LayoutRect,
@@ -88,6 +87,7 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) source_output: String,
     pub(super) keyboard_crossing: bool,
     pub(super) source_visual: ResizeVisual,
+    pub(super) target_output: String,
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
     pub(super) target_visual: ResizeVisual,
@@ -385,6 +385,12 @@ impl ShellState {
             .iter()
             .filter_map(|member| {
                 let candidate = &member.candidate;
+                let continuing_crossing =
+                    self.continuing_crossing(candidate.id, &candidate.target_output);
+                let target_output = self
+                    .desktop
+                    .output_bounds(&candidate.target_output)
+                    .map(|_| candidate.target_output.as_str());
                 ineligible_member(
                     ResizeGeometry {
                         outer: candidate.source_outer,
@@ -396,9 +402,9 @@ impl ShellState {
                     },
                     candidate_output_ownership_is_valid(
                         &candidate.source_output,
-                        self.desktop.output_name_for_view(candidate.id),
+                        target_output,
                         candidate.keyboard_crossing,
-                        self.continuing_crossing(candidate.id).is_some(),
+                        continuing_crossing.is_some(),
                     ),
                     self.desktop.is_visible(candidate.id)
                         || self.tab_source_is_drawable(candidate)
@@ -412,10 +418,8 @@ impl ShellState {
                         candidate.id,
                         reason,
                         candidate.source_output.clone(),
-                        self.desktop
-                            .output_name_for_view(candidate.id)
-                            .map(str::to_owned),
-                        self.continuing_crossing(candidate.id).map(str::to_owned),
+                        candidate.target_output.clone(),
+                        continuing_crossing.map(str::to_owned),
                         candidate.source_content,
                         candidate.target_content.size,
                         self.views
@@ -465,10 +469,9 @@ impl ShellState {
             && source_order.iter().all(|id| target_order.contains(id))
             && self.overview_is_settled()
             && self.animations.enabled()
-            && changed.iter().all(|member| {
-                self.desktop.output_name_for_view(member.candidate.id)
-                    == Some(member.candidate.source_output.as_str())
-            });
+            && changed
+                .iter()
+                .all(|member| member.candidate.target_output == member.candidate.source_output);
         if !((overview_relayout || self.window_animations_enabled())
             && covering_ready
             && !topology_changed
@@ -504,8 +507,11 @@ impl ShellState {
         let expected_members = changed.len();
         let crossing = changed
             .iter()
-            .map(|member| member.candidate.id)
-            .filter(|id| self.continuing_crossing(*id).is_some())
+            .filter_map(|member| {
+                let candidate = &member.candidate;
+                self.continuing_crossing(candidate.id, &candidate.target_output)
+                    .map(|_| candidate.id)
+            })
             .collect::<Vec<_>>();
         for view in &mut self.views {
             if Some(view.id()) != dragged {
@@ -529,12 +535,7 @@ impl ShellState {
             {
                 MotionOutputs::Confined
             } else {
-                MotionOutputs::Crossing(
-                    self.desktop
-                        .output_name_for_view(candidate.id)
-                        .unwrap_or(candidate.source_output.as_str())
-                        .to_owned(),
-                )
+                MotionOutputs::Crossing(candidate.target_output)
             };
             let Some(view) = self.views.iter_mut().find(|view| view.id() == candidate.id) else {
                 continue;
@@ -890,7 +891,7 @@ fn candidate_output_ownership_is_valid(
     keyboard_crossing: bool,
     continues_crossing: bool,
 ) -> bool {
-    target == Some(source) || (keyboard_crossing && target.is_some()) || continues_crossing
+    target.is_some_and(|target| target == source || keyboard_crossing || continues_crossing)
 }
 
 fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
@@ -1055,6 +1056,9 @@ mod tests {
             Some("DP-1"),
             false,
             false
+        ));
+        assert!(!candidate_output_ownership_is_valid(
+            "DP-2", None, false, true
         ));
     }
 
