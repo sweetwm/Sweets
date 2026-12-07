@@ -1,12 +1,3 @@
-#![allow(
-    dead_code,
-    reason = "Phase 9 keeps shared timing primitives ready for later transition families"
-)]
-#![allow(
-    unused_imports,
-    reason = "Phase 9 exposes one internal animation boundary as families are added incrementally"
-)]
-
 mod bezier;
 mod geometry;
 mod profile;
@@ -14,14 +5,11 @@ mod timeline;
 
 use std::time::Duration;
 
-pub(crate) use bezier::{BezierError, CubicBezier, TimingFunction};
-pub(crate) use geometry::{
-    GeometryError, interpolate_i32, interpolate_nonnegative_i32, interpolate_position_i32,
-};
+pub(crate) use geometry::{GeometryError, interpolate_i32, interpolate_position_i32};
 pub(crate) use profile::{
     AnimationActivity, AnimationFamily, AnimationMember, AnimationOwner, AnimationProfiler,
 };
-pub(crate) use timeline::{Timeline, TimelineError};
+pub(crate) use timeline::Timeline;
 
 /// identity assigned to one immutable transition description
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
