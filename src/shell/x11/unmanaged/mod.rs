@@ -261,7 +261,10 @@ impl ShellState {
             .iter_mut()
             .filter_map(|window| {
                 let started = window.association_started?;
-                #[allow(deprecated)]
+                #[expect(
+                    deprecated,
+                    reason = "bounded fallback for XWayland releases without serial association"
+                )]
                 let id = window.surface.wl_surface_id()?;
                 let allowed = window.root.is_none()
                     && window.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
@@ -275,10 +278,6 @@ impl ShellState {
             .collect()
     }
 
-    #[allow(
-        deprecated,
-        reason = "bounded fallback for XWayland releases without serial association"
-    )]
     pub(crate) fn pending_legacy_unmanaged_x11_for_commit(
         &mut self,
         surface_id: u32,
@@ -288,6 +287,10 @@ impl ShellState {
             .iter_mut()
             .filter_map(|window| {
                 let started = window.association_started?;
+                #[expect(
+                    deprecated,
+                    reason = "bounded fallback for XWayland releases without serial association"
+                )]
                 let matches = window.surface.wl_surface_id() == Some(surface_id);
                 let allowed = window.root.is_none()
                     && window.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
