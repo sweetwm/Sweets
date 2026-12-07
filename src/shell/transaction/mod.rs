@@ -1473,6 +1473,8 @@ impl ShellState {
 
     fn begin_resize_transaction(&mut self) {
         let layout_reposition = std::mem::take(&mut self.pending_layout_reposition);
+        let keyboard_output_moves =
+            std::mem::take(&mut self.presentation.pending_keyboard_output_moves);
         let queued_barrier = self.presentation.queued_barrier.take();
         let queued_blocked_clients = std::mem::take(&mut self.presentation.queued_blocked_clients);
         let presented_order = self.presentation.presented.order().map(<[ViewId]>::to_vec);
@@ -1703,6 +1705,7 @@ impl ShellState {
             staged: false,
             blocked_clients: queued_blocked_clients,
             layout_reposition,
+            keyboard_output_moves,
         };
         let waiting = active.waiting_len();
         self.presentation.active = Some(Transition::Protocol(active));
@@ -1777,9 +1780,12 @@ impl ShellState {
             .filter_map(|(view_id, target)| {
                 let opening = self.open_accepted_presentation(*view_id);
                 let (source_outer, source_content) = self.presented_target(*view_id)?;
-                let source_output = active
-                    .layout_reposition
-                    .keyboard_source_output(*view_id)
+                let keyboard_move = active
+                    .keyboard_output_moves
+                    .get(view_id)
+                    .filter(|movement| movement.destination == target.output_name);
+                let source_output = keyboard_move
+                    .map(|movement| movement.source.as_str())
                     .or_else(|| self.presented_output_name(*view_id))?
                     .to_owned();
                 let view = self.views.iter().find(|view| view.id() == *view_id)?;
@@ -1818,6 +1824,7 @@ impl ShellState {
                     source_outer,
                     source_content,
                     source_output,
+                    keyboard_crossing: keyboard_move.is_some(),
                     source_visual,
                     target_outer: target.outer,
                     target_content: target.content,
@@ -2584,15 +2591,55 @@ mod tests {
                 .set_layout(sweets_config::LayoutKind::Scrolling)
         );
         shell.presentation.queue_latest();
-        let authority = LayoutRepositionPolicy::KeyboardOutputMove {
-            members: vec![crate::desktop::ViewId::for_test(1)],
-            source_output: "right".to_owned(),
-        };
-        shell.pending_layout_reposition = authority.clone();
+        let view = crate::desktop::ViewId::for_test(1);
+        shell
+            .presentation
+            .record_keyboard_output_move(view, "right", "left");
 
         assert!(!shell.set_layout(sweets_config::LayoutKind::Scrolling));
-        assert_eq!(shell.pending_layout_reposition, authority);
+        let movement = shell.presentation.pending_keyboard_output_moves.get(&view);
+        assert_eq!(
+            movement.map(|movement| movement.source.as_str()),
+            Some("right")
+        );
         assert!(shell.presentation.queued);
+    }
+
+    #[test]
+    fn queued_keyboard_moves_coalesce_per_view() {
+        let mut presentation = super::Presentation::default();
+        let first = crate::desktop::ViewId::for_test(1);
+        let second = crate::desktop::ViewId::for_test(2);
+        presentation.record_keyboard_output_move(first, "left", "middle");
+        presentation.record_keyboard_output_move(second, "middle", "left");
+        presentation.record_keyboard_output_move(first, "middle", "right");
+
+        let moves = &presentation.pending_keyboard_output_moves;
+        assert_eq!(
+            moves
+                .get(&first)
+                .map(|movement| (movement.source.as_str(), movement.destination.as_str())),
+            Some(("left", "right"))
+        );
+        assert_eq!(
+            moves
+                .get(&second)
+                .map(|movement| (movement.source.as_str(), movement.destination.as_str())),
+            Some(("middle", "left"))
+        );
+
+        presentation.record_keyboard_output_move(first, "right", "left");
+        presentation.record_keyboard_output_move(second, "left", "left");
+        assert!(
+            !presentation
+                .pending_keyboard_output_moves
+                .contains_key(&first)
+        );
+        assert!(
+            presentation
+                .pending_keyboard_output_moves
+                .contains_key(&second)
+        );
     }
     #[test]
     fn held_special_overlay_remains_display_only_after_logical_hide() {
@@ -3055,6 +3102,7 @@ mod tests {
             staged: false,
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,
+            keyboard_output_moves: Default::default(),
         }));
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());

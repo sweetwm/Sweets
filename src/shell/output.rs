@@ -1,7 +1,5 @@
 //! output movement resolves its destination before changing input or presentation
-use super::{
-    KeyboardFocusChange, ShellState, WorkspaceActionOutcome, relayout::LayoutRepositionPolicy,
-};
+use super::{KeyboardFocusChange, ShellState, WorkspaceActionOutcome};
 use crate::desktop::{ColumnOutputMove, CycleDirection, Direction, OutputMoveWorkspace, ViewId};
 
 impl ShellState {
@@ -22,10 +20,7 @@ impl ShellState {
         {
             self.capture_resize_presentation();
             if self.desktop.move_focused_column_to_output(&plan) {
-                self.pending_layout_reposition = LayoutRepositionPolicy::KeyboardOutputMove {
-                    members: plan.members,
-                    source_output,
-                };
+                self.qualify_keyboard_output_moves(plan.members, Some(source_output));
                 self.stage_resize_transaction();
                 return WorkspaceActionOutcome {
                     focus: self.deliver_keyboard_focus(),
@@ -71,7 +66,7 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         self.finish_special_workspace_change(special_visible);
-        self.qualify_keyboard_output_move(moved, source_output);
+        self.qualify_keyboard_output_moves(moved, source_output);
         self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
@@ -91,7 +86,7 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         self.finish_special_workspace_change(special_visible);
-        self.qualify_keyboard_output_move(moved, source_output);
+        self.qualify_keyboard_output_moves(moved, source_output);
         self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
@@ -112,7 +107,7 @@ impl ShellState {
             return self.deliver_keyboard_focus();
         }
         self.finish_special_workspace_change(special_visible);
-        self.qualify_keyboard_output_move(moved, source_output);
+        self.qualify_keyboard_output_moves(moved, source_output);
         self.stage_resize_transaction();
         self.deliver_keyboard_focus()
     }
@@ -130,7 +125,7 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         }
         self.finish_special_workspace_change(special_visible);
-        self.qualify_keyboard_output_move(Some(id), source_output);
+        self.qualify_keyboard_output_moves([id], source_output);
         self.stage_resize_transaction();
         (true, self.deliver_keyboard_focus())
     }
@@ -146,7 +141,7 @@ impl ShellState {
         let changed = self.desktop.move_view_to_output_name(id, output_name);
         if changed == Some(true) {
             self.finish_special_workspace_change(special_visible);
-            self.qualify_keyboard_output_move(Some(id), source_output);
+            self.qualify_keyboard_output_moves([id], source_output);
             self.stage_resize_transaction();
         } else {
             self.finish_resize_transactions();

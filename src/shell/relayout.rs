@@ -38,10 +38,6 @@ pub(super) enum LayoutRepositionPolicy {
         source_location: (i32, i32),
         cross_output: bool,
     },
-    KeyboardOutputMove {
-        members: Vec<ViewId>,
-        source_output: String,
-    },
 }
 
 impl LayoutRepositionPolicy {
@@ -56,34 +52,8 @@ impl LayoutRepositionPolicy {
             | Self::DirectManipulation
             | Self::Fallback
             | Self::TabbedColumn { .. }
-            | Self::ForceMouseDrop { .. }
-            | Self::KeyboardOutputMove { .. } => None,
+            | Self::ForceMouseDrop { .. } => None,
         }
-    }
-
-    /// the logical output this keyboard move is reversing or departing from
-    pub(in crate::shell) fn keyboard_source_output(&self, view_id: ViewId) -> Option<&str> {
-        match self {
-            Self::KeyboardOutputMove {
-                members,
-                source_output,
-            } if members.contains(&view_id) => Some(source_output),
-            Self::Disabled
-            | Self::DirectManipulation
-            | Self::Fallback
-            | Self::TabbedColumn { .. }
-            | Self::ForceMouseDrop { .. }
-            | Self::KeyboardOutputMove { .. } => None,
-        }
-    }
-
-    /// true for members a keyboard output move carries across the seam
-    fn migrates_across_outputs(&self, view_id: ViewId) -> bool {
-        self.keyboard_source_output(view_id).is_some()
-    }
-
-    fn permits_output_transfer(&self, view_id: ViewId, source: &str, target: Option<&str>) -> bool {
-        self.migrates_across_outputs(view_id) && target.is_some_and(|target| target != source)
     }
 
     /// the window a pointer release dropped, if this policy carries one
@@ -93,38 +63,20 @@ impl LayoutRepositionPolicy {
             Self::Disabled
             | Self::DirectManipulation
             | Self::Fallback
-            | Self::TabbedColumn { .. }
-            | Self::KeyboardOutputMove { .. } => None,
+            | Self::TabbedColumn { .. } => None,
         }
     }
 
     /// true while this member's motion may only be drawn on its own output
     fn motion_is_output_exclusive(&self, view_id: ViewId) -> bool {
-        !self.migrates_across_outputs(view_id)
-            && !matches!(
-                self,
-                Self::ForceMouseDrop {
-                    view_id: owner,
-                    cross_output: true,
-                    ..
-                } if *owner == view_id
-            )
-    }
-}
-
-pub(super) fn keyboard_output_reposition(
-    view_id: Option<ViewId>,
-    source_output: Option<&str>,
-    target_output: Option<&str>,
-) -> LayoutRepositionPolicy {
-    match (view_id, source_output, target_output) {
-        (Some(view_id), Some(source), Some(target)) if source != target => {
-            LayoutRepositionPolicy::KeyboardOutputMove {
-                members: vec![view_id],
-                source_output: source.to_owned(),
-            }
-        }
-        _ => LayoutRepositionPolicy::Disabled,
+        !matches!(
+            self,
+            Self::ForceMouseDrop {
+                view_id: owner,
+                cross_output: true,
+                ..
+            } if *owner == view_id
+        )
     }
 }
 
@@ -134,6 +86,7 @@ pub(super) struct ReadyRelayoutCandidate {
     pub(super) source_outer: LayoutRect,
     pub(super) source_content: LayoutRect,
     pub(super) source_output: String,
+    pub(super) keyboard_crossing: bool,
     pub(super) source_visual: ResizeVisual,
     pub(super) target_outer: LayoutRect,
     pub(super) target_content: LayoutRect,
@@ -442,10 +395,9 @@ impl ShellState {
                         content: candidate.target_content,
                     },
                     candidate_output_ownership_is_valid(
-                        &layout_reposition,
-                        candidate.id,
                         &candidate.source_output,
                         self.desktop.output_name_for_view(candidate.id),
+                        candidate.keyboard_crossing,
                         self.continuing_crossing(candidate.id).is_some(),
                     ),
                     self.desktop.is_visible(candidate.id)
@@ -565,12 +517,14 @@ impl ShellState {
             .filter_map(|member| member.candidate.tab_source)
             .collect();
         let mut members = Vec::with_capacity(changed.len());
+        let mut keyboard_crossings = Vec::new();
         for RelayoutMember {
             candidate,
             primitive,
         } in changed
         {
-            let outputs = if layout_reposition.motion_is_output_exclusive(candidate.id)
+            let outputs = if !candidate.keyboard_crossing
+                && layout_reposition.motion_is_output_exclusive(candidate.id)
                 && !crossing.contains(&candidate.id)
             {
                 MotionOutputs::Confined
@@ -629,6 +583,9 @@ impl ShellState {
                 ));
             }
             members.push(candidate.id);
+            if candidate.keyboard_crossing {
+                keyboard_crossings.push(candidate.id);
+            }
         }
         let installed = self
             .views
@@ -663,6 +620,7 @@ impl ShellState {
             overview_move = overview_relayout && !needs_resize,
             overview_resize = overview_relayout && needs_resize,
             ?layout_reposition,
+            ?keyboard_crossings,
             ?batch.members,
             "admitted coordinated relayout"
         );
@@ -927,15 +885,12 @@ fn ineligible_member(
 }
 
 fn candidate_output_ownership_is_valid(
-    policy: &LayoutRepositionPolicy,
-    view_id: ViewId,
     source: &str,
     target: Option<&str>,
+    keyboard_crossing: bool,
     continues_crossing: bool,
 ) -> bool {
-    target == Some(source)
-        || policy.permits_output_transfer(view_id, source, target)
-        || continues_crossing
+    target == Some(source) || (keyboard_crossing && target.is_some()) || continues_crossing
 }
 
 fn translation(source: LayoutRect, target: LayoutRect) -> (i32, i32) {
@@ -1009,7 +964,6 @@ mod tests {
         LayoutRepositionPolicy, MemberIneligibility, RelayoutPrimitive,
         candidate_output_ownership_is_valid, classify_geometry, compose_relayout_order,
         effective_output_exclusive, forced_source_geometry, ineligible_member,
-        keyboard_output_reposition,
     };
     use crate::shell::transition::resize::ResizeGeometry;
     use crate::{desktop::DesktopState, layout::LayoutRect};
@@ -1045,21 +999,6 @@ mod tests {
     }
 
     #[test]
-    fn a_keyboard_output_move_carries_its_members_and_keeps_survivors_confined() {
-        let moved = crate::desktop::ViewId::for_test(1);
-        let other_moved = crate::desktop::ViewId::for_test(2);
-        let survivor = crate::desktop::ViewId::for_test(3);
-        let policy = LayoutRepositionPolicy::KeyboardOutputMove {
-            members: vec![moved, other_moved],
-            source_output: "DP-1".to_owned(),
-        };
-        assert!(policy.migrates_across_outputs(moved));
-        assert!(policy.migrates_across_outputs(other_moved));
-        assert!(!policy.migrates_across_outputs(survivor));
-        assert!(!LayoutRepositionPolicy::Fallback.migrates_across_outputs(moved));
-    }
-
-    #[test]
     fn only_the_named_view_may_change_output_and_the_batch_may_touch_any() {
         let moved = crate::desktop::ViewId::for_test(1);
         let survivor = crate::desktop::ViewId::for_test(2);
@@ -1068,37 +1007,26 @@ mod tests {
             source_location: (1920, 120),
             cross_output: true,
         };
-        let keyboard_move = LayoutRepositionPolicy::KeyboardOutputMove {
-            members: vec![moved],
-            source_output: "DP-4".to_owned(),
-        };
         assert!(candidate_output_ownership_is_valid(
-            &LayoutRepositionPolicy::Disabled,
-            survivor,
             "DP-4",
             Some("DP-4"),
+            false,
             false
         ));
         assert!(candidate_output_ownership_is_valid(
-            &keyboard_move,
-            moved,
             "DP-4",
             Some("DP-1"),
+            true,
             false
         ));
         assert!(!candidate_output_ownership_is_valid(
-            &keyboard_move,
-            survivor,
             "DP-4",
             Some("DP-1"),
+            false,
             false
         ));
         assert!(!candidate_output_ownership_is_valid(
-            &keyboard_move,
-            moved,
-            "DP-4",
-            None,
-            false
+            "DP-4", None, true, false
         ));
         assert!(LayoutRepositionPolicy::Disabled.motion_is_output_exclusive(moved));
         assert!(LayoutRepositionPolicy::Fallback.motion_is_output_exclusive(moved));
@@ -1112,56 +1040,20 @@ mod tests {
             }
             .motion_is_output_exclusive(moved)
         );
-        assert!(!keyboard_move.motion_is_output_exclusive(moved));
-        assert!(keyboard_move.motion_is_output_exclusive(survivor));
-    }
-
-    #[test]
-    fn keyboard_output_move_names_its_source_output_only_when_it_changes() {
-        let moved = crate::desktop::ViewId::for_test(1);
-
-        assert_eq!(
-            keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-1")),
-            LayoutRepositionPolicy::KeyboardOutputMove {
-                members: vec![moved],
-                source_output: "DP-4".to_owned(),
-            }
-        );
-        assert_eq!(
-            keyboard_output_reposition(Some(moved), Some("DP-4"), Some("DP-4")),
-            LayoutRepositionPolicy::Disabled
-        );
-        assert_eq!(
-            keyboard_output_reposition(Some(moved), Some("DP-4"), None),
-            LayoutRepositionPolicy::Disabled
-        );
-    }
-
-    #[test]
-    fn keyboard_output_move_retains_the_logical_source_for_a_reversal() {
-        let moved = crate::desktop::ViewId::for_test(1);
-        let policy = keyboard_output_reposition(Some(moved), Some("DP-1"), Some("DP-2"));
-
-        assert_eq!(policy.keyboard_source_output(moved), Some("DP-1"));
     }
 
     #[test]
     fn an_interrupted_crossing_is_admitted_and_resizes_out_of_its_own_image() {
-        let crossing = crate::desktop::ViewId::for_test(1);
-        let policy = LayoutRepositionPolicy::Disabled;
-
         assert!(candidate_output_ownership_is_valid(
-            &policy,
-            crossing,
             "DP-2",
             Some("DP-1"),
+            false,
             true
         ));
         assert!(!candidate_output_ownership_is_valid(
-            &policy,
-            crossing,
             "DP-2",
             Some("DP-1"),
+            false,
             false
         ));
     }

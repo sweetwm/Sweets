@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{collections::BTreeMap, time::Duration};
 
 use smithay::{reexports::wayland_server::Client, wayland::compositor::Barrier};
 
@@ -24,6 +24,11 @@ pub(super) struct PresentedTarget {
     pub(super) confined: bool,
     pub(super) maximized_to_edges: bool,
     pub(super) tabs: Option<crate::desktop::TabBar>,
+}
+
+pub(super) struct KeyboardOutputMove {
+    pub(super) source: String,
+    pub(super) destination: String,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -82,6 +87,7 @@ pub(super) struct ProtocolTransition {
     pub(super) staged: bool,
     pub(super) blocked_clients: BlockedClients,
     pub(super) layout_reposition: super::super::relayout::LayoutRepositionPolicy,
+    pub(super) keyboard_output_moves: BTreeMap<ViewId, KeyboardOutputMove>,
 }
 
 impl ProtocolTransition {
@@ -231,6 +237,7 @@ fn record_unique<T: PartialEq>(owners: &mut Vec<T>, owner: T) -> bool {
 pub(crate) struct Presentation {
     pub(super) active: Option<Transition>,
     pub(super) queued: bool,
+    pub(super) pending_keyboard_output_moves: BTreeMap<ViewId, KeyboardOutputMove>,
     pub(super) interactive_resize_pending: bool,
     pub(super) queued_barrier: Option<Barrier>,
     pub(super) queued_blocked_clients: BlockedClients,
@@ -259,6 +266,7 @@ impl Default for Presentation {
         Self {
             active: None,
             queued: false,
+            pending_keyboard_output_moves: BTreeMap::new(),
             interactive_resize_pending: false,
             queued_barrier: None,
             queued_blocked_clients: BlockedClients::default(),
@@ -299,6 +307,31 @@ impl Presentation {
 
     pub(super) fn queue_latest(&mut self) {
         self.queue_latest_with_blocker(None);
+    }
+
+    pub(in crate::shell) fn record_keyboard_output_move(
+        &mut self,
+        view: ViewId,
+        source: &str,
+        destination: &str,
+    ) {
+        if source == destination {
+            return;
+        }
+        let moves = &mut self.pending_keyboard_output_moves;
+        let departure = moves
+            .get(&view)
+            .filter(|movement| movement.destination == source)
+            .map_or(source, |movement| movement.source.as_str());
+        if departure == destination {
+            moves.remove(&view);
+        } else {
+            let movement = KeyboardOutputMove {
+                source: departure.to_owned(),
+                destination: destination.to_owned(),
+            };
+            moves.insert(view, movement);
+        }
     }
 
     pub(super) fn queue_latest_with_blocker(&mut self, client: Option<Client>) -> Barrier {
