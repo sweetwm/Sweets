@@ -1,6 +1,6 @@
 use std::{fmt, time::Duration};
 
-use super::{CubicBezier, TimingFunction};
+use super::bezier::CubicBezier;
 
 /// invalid scalar timeline input or sampled range
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,7 +29,7 @@ pub(crate) struct Timeline {
     target: f64,
     start: Duration,
     duration: Duration,
-    timing: TimingFunction,
+    timing: CubicBezier,
 }
 
 impl Timeline {
@@ -44,47 +44,19 @@ impl Timeline {
         if !master_enabled || !spec.enabled() || spec.duration().is_zero() {
             return Ok(None);
         }
-        let duration = Duration::from_millis(u64::from(spec.duration().milliseconds()));
-        Self::new(
-            source,
-            target,
-            start,
-            duration,
-            TimingFunction::CubicBezier(CubicBezier::from_config(spec.curve())),
-        )
-    }
-
-    pub(crate) fn new(
-        source: f64,
-        target: f64,
-        start: Duration,
-        duration: Duration,
-        timing: TimingFunction,
-    ) -> Result<Option<Self>, TimelineError> {
         if !source.is_finite() || !target.is_finite() {
             return Err(TimelineError::NonFiniteEndpoint);
         }
         if !(target - source).is_finite() {
             return Err(TimelineError::NonFiniteRange);
         }
-        if duration.is_zero() {
-            return Ok(None);
-        }
         Ok(Some(Self {
             source,
             target,
             start,
-            duration,
-            timing,
+            duration: Duration::from_millis(u64::from(spec.duration().milliseconds())),
+            timing: CubicBezier::from_config(spec.curve()),
         }))
-    }
-
-    pub(crate) const fn source(self) -> f64 {
-        self.source
-    }
-
-    pub(crate) const fn duration(self) -> Duration {
-        self.duration
     }
 
     pub(crate) fn raw_progress(self, sample: Duration) -> f64 {
@@ -129,18 +101,6 @@ impl Timeline {
         }
         interpolate(self.source, self.target, self.bounded_progress(sample))
     }
-
-    /// retargeting samples the exact current value and restarts the captured
-    /// configured duration. Elapsed time is never accumulated or extended
-    pub(crate) fn retarget(
-        self,
-        sample: Duration,
-        target: f64,
-        master_enabled: bool,
-        spec: sweets_config::AnimationSpec,
-    ) -> Result<Option<Self>, TimelineError> {
-        Self::from_config(master_enabled, self.value(sample)?, target, sample, spec)
-    }
 }
 
 fn interpolate(source: f64, target: f64, progress: f64) -> Result<f64, TimelineError> {
@@ -156,15 +116,17 @@ mod tests {
     use std::{path::Path, time::Duration};
 
     use super::{Timeline, TimelineError};
-    use crate::animation::{CubicBezier, TimingFunction};
 
     fn linear(source: f64, target: f64, start_ms: u64, duration_ms: u64) -> Timeline {
-        Timeline::new(
+        let animations = configured(&format!(
+            "sweets.animations({{ enabled = true, window_move = {{ duration = {duration_ms}, curve = 'linear' }} }})"
+        ));
+        Timeline::from_config(
+            animations.enabled(),
             source,
             target,
             Duration::from_millis(start_ms),
-            Duration::from_millis(duration_ms),
-            TimingFunction::Linear,
+            animations.window_move(),
         )
         .expect("valid timeline")
         .expect("non-zero test duration")
@@ -177,16 +139,22 @@ mod tests {
     }
 
     #[test]
-    fn source_quarter_midpoint_end_after_end_and_reverse_are_exact() {
+    fn configured_linear_curve_interpolates_in_both_directions() {
         let forward = linear(10.0, 20.0, 100, 200);
         assert_eq!(forward.value(Duration::from_millis(100)), Ok(10.0));
-        assert_eq!(forward.value(Duration::from_millis(150)), Ok(12.5));
         assert_eq!(forward.value(Duration::from_millis(200)), Ok(15.0));
+        let quarter = forward
+            .value(Duration::from_millis(150))
+            .expect("finite sample");
+        assert!((quarter - 12.5).abs() < 1.0e-5);
         assert_eq!(forward.value(Duration::from_millis(300)), Ok(20.0));
         assert_eq!(forward.value(Duration::from_secs(100)), Ok(20.0));
 
         let reverse = linear(20.0, -20.0, 0, 100);
-        assert_eq!(reverse.value(Duration::from_millis(25)), Ok(10.0));
+        let quarter = reverse
+            .value(Duration::from_millis(25))
+            .expect("finite sample");
+        assert!((quarter - 10.0).abs() < 1.0e-5);
         assert_eq!(reverse.value(Duration::from_millis(50)), Ok(0.0));
         assert_eq!(reverse.value(Duration::from_millis(100)), Ok(-20.0));
     }
@@ -229,13 +197,15 @@ mod tests {
 
     #[test]
     fn overshoot_remains_finite_and_bounded_properties_clamp() {
-        let curve = CubicBezier::new(0.2, 4.0, 0.8, 4.0).expect("valid overshoot curve");
-        let timeline = Timeline::new(
+        let animations = configured(
+            "sweets.animations({ enabled = true, window_move = { duration = 100, curve = { 0.2, 4, 0.8, 4 } } })",
+        );
+        let timeline = Timeline::from_config(
+            animations.enabled(),
             0.0,
             1.0,
             Duration::ZERO,
-            Duration::from_millis(100),
-            TimingFunction::CubicBezier(curve),
+            animations.window_move(),
         )
         .expect("valid timeline")
         .expect("non-zero duration");
@@ -246,49 +216,26 @@ mod tests {
     }
 
     #[test]
-    fn repeated_retargets_preserve_source_and_restart_one_bounded_duration() {
-        let animations = configured(
-            "sweets.animations({ enabled = true, window_move = { duration = 220, curve = { 0, 0, 1, 1 } } })",
-        );
-        let spec = animations.window_move();
-        let mut timeline =
-            Timeline::from_config(animations.enabled(), 0.0, 100.0, Duration::ZERO, spec)
-                .expect("valid timeline")
-                .expect("enabled non-zero timeline");
-
-        for step in 1..=4_096 {
-            let sample = Duration::from_millis(step * 3);
-            let source = timeline.value(sample).expect("finite source");
-            let target = if step % 2 == 0 { 100.0 } else { -100.0 };
-            timeline = timeline
-                .retarget(sample, target, animations.enabled(), spec)
-                .expect("finite retarget")
-                .expect("enabled non-zero timeline");
-            assert_eq!(timeline.source(), source);
-            assert_eq!(timeline.value(sample), Ok(source));
-            assert_eq!(timeline.duration(), Duration::from_millis(220));
-        }
-    }
-
-    #[test]
     fn nonfinite_and_overflowing_ranges_are_rejected() {
+        let animations =
+            configured("sweets.animations({ enabled = true, window_move = { duration = 100 } })");
         assert_eq!(
-            Timeline::new(
+            Timeline::from_config(
+                animations.enabled(),
                 f64::NAN,
                 1.0,
                 Duration::ZERO,
-                Duration::from_millis(1),
-                TimingFunction::Linear,
+                animations.window_move(),
             ),
             Err(TimelineError::NonFiniteEndpoint)
         );
         assert_eq!(
-            Timeline::new(
+            Timeline::from_config(
+                animations.enabled(),
                 -f64::MAX,
                 f64::MAX,
                 Duration::ZERO,
-                Duration::from_millis(1),
-                TimingFunction::Linear,
+                animations.window_move(),
             ),
             Err(TimelineError::NonFiniteRange)
         );

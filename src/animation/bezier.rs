@@ -1,35 +1,11 @@
-use std::fmt;
-
 const NEWTON_ITERATIONS: usize = 8;
 const BISECTION_ITERATIONS: usize = 24;
 const SOLVE_EPSILON: f64 = 1.0e-7;
 const DERIVATIVE_EPSILON: f64 = 1.0e-7;
 
-/// total, bounded cubic-bezier validation failure
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum BezierError {
-    NonFinite,
-    XOutOfRange,
-    YOutOfRange,
-}
-
-impl fmt::Display for BezierError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NonFinite => formatter.write_str("cubic-bezier control points must be finite"),
-            Self::XOutOfRange => {
-                formatter.write_str("cubic-bezier x control points must be in 0.0..=1.0")
-            }
-            Self::YOutOfRange => {
-                formatter.write_str("cubic-bezier y control points must be in -4.0..=4.0")
-            }
-        }
-    }
-}
-
 /// validated CSS cubic-bezier timing function
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct CubicBezier {
+pub(super) struct CubicBezier {
     x1: f64,
     y1: f64,
     x2: f64,
@@ -37,26 +13,13 @@ pub(crate) struct CubicBezier {
 }
 
 impl CubicBezier {
-    pub(crate) fn new(x1: f64, y1: f64, x2: f64, y2: f64) -> Result<Self, BezierError> {
-        if ![x1, y1, x2, y2].iter().all(|value| value.is_finite()) {
-            return Err(BezierError::NonFinite);
-        }
-        if !(0.0..=1.0).contains(&x1) || !(0.0..=1.0).contains(&x2) {
-            return Err(BezierError::XOutOfRange);
-        }
-        if !(-4.0..=4.0).contains(&y1) || !(-4.0..=4.0).contains(&y2) {
-            return Err(BezierError::YOutOfRange);
-        }
-        Ok(Self { x1, y1, x2, y2 })
-    }
-
-    pub(crate) fn from_config(curve: sweets_config::AnimationCurve) -> Self {
+    pub(super) fn from_config(curve: sweets_config::AnimationCurve) -> Self {
         let [x1, y1, x2, y2] = curve.control_points();
         Self { x1, y1, x2, y2 }
     }
 
     /// samples y for CSS time progress x using bounded Newton and bisection
-    pub(crate) fn sample(self, progress: f64) -> f64 {
+    pub(super) fn sample(self, progress: f64) -> f64 {
         if progress <= 0.0 {
             return 0.0;
         }
@@ -116,31 +79,6 @@ impl CubicBezier {
     }
 }
 
-// construction rejects non-finite values, so equality is reflexive
-impl Eq for CubicBezier {}
-
-/// timing captured by one immutable timeline
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum TimingFunction {
-    Linear,
-    CubicBezier(CubicBezier),
-}
-
-impl TimingFunction {
-    pub(crate) fn sample(self, progress: f64) -> f64 {
-        if progress <= 0.0 {
-            return 0.0;
-        }
-        if progress >= 1.0 {
-            return 1.0;
-        }
-        match self {
-            Self::Linear => progress,
-            Self::CubicBezier(curve) => curve.sample(progress),
-        }
-    }
-}
-
 fn cubic(parameter: f64, first: f64, second: f64) -> f64 {
     let inverse = 1.0 - parameter;
     3.0 * inverse * inverse * parameter * first
@@ -157,29 +95,18 @@ fn cubic_derivative(parameter: f64, first: f64, second: f64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{BezierError, CubicBezier, TimingFunction};
+    use sweets_config::AnimationCurve;
+
+    use super::CubicBezier;
 
     #[test]
-    fn validates_public_bounds_and_exact_css_reference_value() {
-        assert!(CubicBezier::new(0.0, -4.0, 1.0, 4.0).is_ok());
-        assert_eq!(
-            CubicBezier::new(-0.01, 0.0, 1.0, 1.0),
-            Err(BezierError::XOutOfRange)
+    fn samples_css_ease_reference_value_and_exact_endpoints() {
+        let ease = CubicBezier::from_config(
+            AnimationCurve::new(0.25, 0.1, 0.25, 1.0).expect("valid ease curve"),
         );
-        assert_eq!(
-            CubicBezier::new(0.0, -4.01, 1.0, 1.0),
-            Err(BezierError::YOutOfRange)
-        );
-        assert_eq!(
-            CubicBezier::new(f64::NAN, 0.0, 1.0, 1.0),
-            Err(BezierError::NonFinite)
-        );
-
-        let ease = CubicBezier::new(0.25, 0.1, 0.25, 1.0).expect("valid test curve");
         assert_eq!(ease.sample(0.0), 0.0);
         assert_eq!(ease.sample(1.0), 1.0);
         assert!((ease.sample(0.5) - 0.802_403_4).abs() < 1.0e-6);
-        assert_eq!(TimingFunction::Linear.sample(0.5), 0.5);
     }
 
     #[test]
@@ -190,8 +117,10 @@ mod tests {
             for x2 in xs {
                 for y1 in ys {
                     for y2 in ys {
-                        let curve = CubicBezier::new(x1, y1, x2, y2)
-                            .expect("generated controls are admitted");
+                        let curve = CubicBezier::from_config(
+                            AnimationCurve::new(x1, y1, x2, y2)
+                                .expect("generated controls are admitted"),
+                        );
                         for step in 0..=100 {
                             assert!(curve.sample(f64::from(step) / 100.0).is_finite());
                         }
