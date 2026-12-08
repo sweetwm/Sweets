@@ -799,6 +799,13 @@ impl ShellState {
         })
     }
 
+    /// pairs an unchanged output apply with the drain without flushing queued configures
+    pub(crate) fn release_idle_output_presentation(&mut self) {
+        if !self.presentation.holds_configures() {
+            self.finish_resize_transactions();
+        }
+    }
+
     pub(super) fn finish_resize_transactions(&mut self) {
         if self.presentation.is_active() {
             return;

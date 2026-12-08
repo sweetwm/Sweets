@@ -57,6 +57,11 @@ impl State {
         self.shell.begin_output_sync();
     }
 
+    /// pairs a pre-apply capture with the idle drain when output geometry stays put
+    pub(crate) fn release_idle_output_presentation(&mut self) {
+        self.shell.release_idle_output_presentation();
+    }
+
     /// opens an output topology change
     fn begin_output_change(&mut self) {
         self.discard_overlay_fades();

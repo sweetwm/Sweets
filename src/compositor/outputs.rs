@@ -120,7 +120,9 @@ impl State {
         self.capture_output_presentation();
         let result = self.backend.apply_runtime_monitor_rules(&rules);
         self.sync_retired_gamma_controls();
-        if result.as_ref().is_ok_and(|changed| *changed) || result.is_err() {
+        if matches!(result, Ok(false)) {
+            self.release_idle_output_presentation();
+        } else {
             let workspace_rules = self.active_config.current().workspace_rules().to_vec();
             let display = self.display_handle.clone();
             let outputs = self.backend.outputs();
