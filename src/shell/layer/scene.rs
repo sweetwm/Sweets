@@ -249,6 +249,7 @@ impl LayerScene {
                 });
                 if let Some(mut blur) = blur {
                     blur.snapshot_owner = self.close_image(record).refreshed();
+                    blur.exclusive_output = true;
                     // Popup geometry already includes the sampled movement.
                     if let Some(sample) = sample {
                         blur.alpha *= sample.alpha;
@@ -597,7 +598,7 @@ fn layer_blur_element(
         alpha: backdrop_blur_alpha(parameters.opacity, sweets_config::ViewOpacity::OPAQUE),
         alpha_mask,
         output_name: output.name(),
-        exclusive_output: false,
+        exclusive_output: true,
         special: false,
     })
 }
