@@ -11,13 +11,15 @@ use nix::{
     sys::signal::{SigHandler, SigSet, SigmaskHow, Signal, signal, sigprocmask},
     unistd::setsid,
 };
+use rustix::fs::Mode;
+use sweets_session::SESSION_UMASK_ENV;
 use tracing::{info, warn};
 
 mod environment;
 mod shutdown;
 mod terminal;
 
-use environment::owned_environment;
+use environment::{login_umask, owned_environment};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ProcessTag {
@@ -49,6 +51,7 @@ pub(crate) struct ProcessLauncher {
     managed_environment: Vec<OsString>,
     cursor_theme: Option<OsString>,
     cursor_size: OsString,
+    login_umask: Option<Mode>,
     children: Vec<LaunchedProcess>,
 }
 
@@ -78,6 +81,7 @@ impl ProcessLauncher {
             environment,
             cursor_theme: cursor.theme().map(Into::into),
             cursor_size: cursor.size().to_string().into(),
+            login_umask: login_umask(),
             children: Vec::new(),
         }
     }
@@ -122,7 +126,7 @@ impl ProcessLauncher {
     ) -> bool {
         let mut command = Command::new(direct.program());
         command.args(direct.arguments());
-        self.configure(&mut command, false);
+        self.configure(&mut command, Some(ProcessTag::Ordinary));
         if let Some(token) = activation_token {
             command
                 .env("XDG_ACTIVATION_TOKEN", token)
@@ -147,7 +151,7 @@ impl ProcessLauncher {
     }
 
     pub(crate) fn launch_lock_restart(&mut self, direct: &sweets_config::DirectCommand) -> bool {
-        let Some(process) = self.spawn_direct(direct, ProcessTag::LockRestart, false) else {
+        let Some(process) = self.spawn_direct(direct, ProcessTag::LockRestart) else {
             return false;
         };
         info!(
@@ -167,7 +171,7 @@ impl ProcessLauncher {
     ) -> bool {
         let mut command = Command::new(program);
         command.args(arguments);
-        match self.spawn(command, program.as_os_str(), tag, false) {
+        match self.spawn(command, program.as_os_str(), tag) {
             Some(process) => {
                 info!(
                     command = process.program.as_str(),
@@ -191,7 +195,7 @@ impl ProcessLauncher {
     ) -> Option<ChildStdin> {
         let mut command = Command::new(program);
         command.args(arguments);
-        self.configure(&mut command, false);
+        self.configure(&mut command, Some(tag));
         command.stdin(Stdio::piped());
         let mut process = Self::start(command, program.as_os_str(), tag)?;
         let Some(pipe) = process.child.stdin.take() else {
@@ -216,7 +220,7 @@ impl ProcessLauncher {
     }
 
     pub(crate) fn launch_portable_startup(&mut self, direct: &sweets_config::DirectCommand) {
-        if let Some(process) = self.spawn_direct(direct, ProcessTag::StartupPortable, true) {
+        if let Some(process) = self.spawn_direct(direct, ProcessTag::StartupPortable) {
             info!(
                 command = process.program.as_str(),
                 pid = process.pid,
@@ -302,11 +306,10 @@ impl ProcessLauncher {
         &self,
         direct: &sweets_config::DirectCommand,
         tag: ProcessTag,
-        new_session: bool,
     ) -> Option<LaunchedProcess> {
         let mut command = Command::new(direct.program());
         command.args(direct.arguments());
-        self.spawn(command, OsStr::new(direct.program()), tag, new_session)
+        self.spawn(command, OsStr::new(direct.program()), tag)
     }
 
     fn spawn(
@@ -314,9 +317,8 @@ impl ProcessLauncher {
         mut command: Command,
         program: &OsStr,
         tag: ProcessTag,
-        new_session: bool,
     ) -> Option<LaunchedProcess> {
-        self.configure(&mut command, new_session);
+        self.configure(&mut command, Some(tag));
         Self::start(command, program, tag)
     }
 
@@ -342,7 +344,7 @@ impl ProcessLauncher {
         }
     }
 
-    fn configure(&self, command: &mut Command, new_session: bool) {
+    fn configure(&self, command: &mut Command, tag: Option<ProcessTag>) {
         for name in &self.managed_environment {
             command.env_remove(name);
         }
@@ -358,6 +360,7 @@ impl ProcessLauncher {
             .env("XDG_SESSION_DESKTOP", "sweets")
             .env("DESKTOP_SESSION", "sweets")
             .env("XDG_SESSION_TYPE", "wayland")
+            .env_remove(SESSION_UMASK_ENV)
             .env_remove("WAYLAND_SOCKET")
             // only a token Sweets minted for this launch means anything here
             .env_remove("XDG_ACTIVATION_TOKEN")
@@ -376,7 +379,20 @@ impl ProcessLauncher {
         } else {
             command.env_remove("SWEETS_SOCKET");
         }
-        configure_child(command, new_session);
+        let login_umask = match tag {
+            Some(
+                ProcessTag::Ordinary
+                | ProcessTag::StartupPortable
+                | ProcessTag::StartupScoped
+                | ProcessTag::LockRestart,
+            ) => self.login_umask,
+            _ => None,
+        };
+        configure_child(
+            command,
+            tag == Some(ProcessTag::StartupPortable),
+            login_umask,
+        );
     }
 }
 
@@ -392,15 +408,17 @@ struct LaunchedProcess {
     unsafe_code,
     reason = "Command::pre_exec runs a closure after fork; the invariant is stated below"
 )]
-fn configure_child(command: &mut Command, new_session: bool) {
-    // sAFETY: `pre_exec` runs after fork in the single-threaded child. The
-    // closure performs only async-signal-safe signal-mask and setsid syscalls.
+fn configure_child(command: &mut Command, new_session: bool, login_umask: Option<Mode>) {
+    // SAFETY: The post-fork closure only calls async-signal-safe syscalls.
     unsafe {
         command.pre_exec(move || {
             sigprocmask(SigmaskHow::SIG_SETMASK, Some(&SigSet::empty()), None)
                 .map_err(|error| io::Error::from_raw_os_error(error as i32))?;
             signal(Signal::SIGPIPE, SigHandler::SigDfl)
                 .map_err(|error| io::Error::from_raw_os_error(error as i32))?;
+            if let Some(mask) = login_umask {
+                rustix::process::umask(mask);
+            }
             if new_session {
                 setsid().map_err(|error| io::Error::from_raw_os_error(error as i32))?;
             }
@@ -415,7 +433,33 @@ mod tests {
 
     use sweets_config::BindingAction;
 
-    use super::ProcessLauncher;
+    use super::{Mode, ProcessLauncher, ProcessTag, SESSION_UMASK_ENV};
+
+    #[test]
+    fn app_children_restore_the_login_umask() {
+        let config = sweets_config::Config::default();
+        let mut launcher = ProcessLauncher::new(
+            OsString::from("wayland-test"),
+            config.environment(),
+            config.cursor(),
+        );
+        for bits in [0o022, 0o002, 0o077] {
+            launcher.login_umask = Some(Mode::from(bits));
+            let mut command = Command::new("sh");
+            command.args([
+                "-ec",
+                r#"test -z "${SWEETS_SESSION_UMASK+x}"
+                   case "$(umask)" in "$1"|"0$1") exit 0;; esac
+                   exit 1"#,
+                "sh",
+                &format!("{bits:03o}"),
+            ]);
+            command.env(SESSION_UMASK_ENV, "stale");
+            launcher.configure(&mut command, Some(ProcessTag::Ordinary));
+            let status = command.status().expect("run child umask probe");
+            assert!(status.success(), "app should receive umask {bits:04o}");
+        }
+    }
 
     #[test]
     fn repeated_short_lived_children_are_reaped() {
@@ -474,7 +518,7 @@ mod tests {
             configured.cursor(),
         );
         let mut initial = Command::new("true");
-        launcher.configure(&mut initial, false);
+        launcher.configure(&mut initial, None);
         assert!(
             initial
                 .get_envs()
@@ -490,7 +534,7 @@ mod tests {
         launcher.replace_environment(defaults.environment());
 
         let mut command = Command::new("true");
-        launcher.configure(&mut command, false);
+        launcher.configure(&mut command, None);
         let managed = command
             .get_envs()
             .find(|(name, _)| *name == "SWEETS_TEST_MANAGED");
@@ -512,7 +556,7 @@ mod tests {
 
         launcher.replace_cursor(defaults.cursor());
         let mut restored = Command::new("true");
-        launcher.configure(&mut restored, false);
+        launcher.configure(&mut restored, None);
         assert!(restored.get_envs().all(|(name, _)| name != "XCURSOR_THEME"));
         assert!(restored.get_envs().any(|(name, value)| {
             name == "XCURSOR_SIZE" && value == Some(std::ffi::OsStr::new("24"))
@@ -617,7 +661,7 @@ mod tests {
             configured.cursor(),
         );
         let mut command = Command::new("true");
-        absent.configure(&mut command, false);
+        absent.configure(&mut command, None);
         assert!(
             command
                 .get_envs()
@@ -632,7 +676,7 @@ mod tests {
             Some(OsString::from(":42")),
         );
         let mut command = Command::new("true");
-        present.configure(&mut command, false);
+        present.configure(&mut command, None);
         assert!(command.get_envs().any(|(name, value)| {
             name == "DISPLAY" && value == Some(std::ffi::OsStr::new(":42"))
         }));

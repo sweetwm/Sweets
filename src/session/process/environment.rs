@@ -1,6 +1,26 @@
-use std::ffi::{OsStr, OsString};
+use std::{
+    env,
+    ffi::{OsStr, OsString},
+};
+
+use rustix::fs::{Mode, RawMode};
+use sweets_session::SESSION_UMASK_ENV;
+use tracing::debug;
 
 use super::ProcessLauncher;
+
+pub(super) fn login_umask() -> Option<Mode> {
+    let value = env::var_os(SESSION_UMASK_ENV)?;
+    let mask = value
+        .to_str()
+        .and_then(|value| RawMode::from_str_radix(value, 8).ok())
+        .filter(|bits| *bits <= 0o777)
+        .map(Mode::from);
+    if mask.is_none() {
+        debug!("ignoring invalid login umask");
+    }
+    mask
+}
 
 impl ProcessLauncher {
     pub(crate) fn activation_environment(&self) -> Vec<OsString> {

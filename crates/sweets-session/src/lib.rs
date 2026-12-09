@@ -1,3 +1,6 @@
+/// carries the login umask from the session launcher to the compositor.
+pub const SESSION_UMASK_ENV: &str = "SWEETS_SESSION_UMASK";
+
 /// environment entries that must not cross into a new Sweets login session.
 pub const STALE_SESSION_NAMES: &[&str] = &[
     "WAYLAND_DISPLAY",

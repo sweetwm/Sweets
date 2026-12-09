@@ -38,6 +38,9 @@ from a login manager or a TTY.
 It sets up the session environment, opens the session log and runs
 .Nm sweets
 on the native backend.
+Applications started by Sweets use the file creation mask from the login
+session.
+.Pp
 To try Sweets in a window inside another desktop, run
 .Ql SWEETS_BACKEND=nested sweets .
 .Pp

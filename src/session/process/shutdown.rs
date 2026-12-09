@@ -41,7 +41,7 @@ impl ProcessLauncher {
     ) {
         let mut command = Command::new(program);
         command.args(arguments);
-        self.configure(&mut command, false);
+        self.configure(&mut command, None);
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) => {
