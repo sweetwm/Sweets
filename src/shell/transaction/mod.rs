@@ -595,7 +595,9 @@ impl ShellState {
             .find(|view| view.root_surface() == surface)
             .map(|view| view.id())?;
         let opening = self.take_open_fade_for_close(view_id);
-        if !self.desktop.is_visible(view_id) {
+        // A queued workspace move can hide a window that the held scene still draws.
+        if !self.held_presentation_contains(view_id) && !self.desktop.is_visible(view_id) {
+            debug!(?view_id, "window close has no visible source or target");
             return None;
         }
         if !self
@@ -697,7 +699,7 @@ impl ShellState {
             );
             return None;
         }
-        trace!(
+        debug!(
             ?view_id,
             "holding closing presentation for workspace reflow"
         );
