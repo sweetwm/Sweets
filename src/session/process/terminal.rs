@@ -8,7 +8,7 @@ use crate::session::terminal::{SelectedTerminal, TerminalRequest};
 impl ProcessLauncher {
     pub(crate) fn terminal_request(&self) -> TerminalRequest {
         let mut query = Command::new("xdg-terminal-exec");
-        self.configure(&mut query, false);
+        self.configure(&mut query, None);
         let path = query
             .get_envs()
             .find(|(name, _)| *name == OsStr::new("PATH"))
@@ -31,7 +31,7 @@ impl ProcessLauncher {
     ) -> bool {
         let mut command = Command::new(&selected.program);
         command.args(selected.arguments);
-        self.configure(&mut command, false);
+        self.configure(&mut command, Some(ProcessTag::Ordinary));
         if let Some(token) = token {
             command
                 .env("XDG_ACTIVATION_TOKEN", token)

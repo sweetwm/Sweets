@@ -7,7 +7,7 @@ use std::{
 };
 
 use rustix::fs::Mode;
-use sweets_session::STALE_SESSION_NAMES;
+use sweets_session::{SESSION_UMASK_ENV, STALE_SESSION_NAMES};
 
 mod environment;
 mod log_archive;
@@ -26,9 +26,9 @@ const SESSION_ENVIRONMENT: [(&str, &str); 6] = [
 ];
 
 fn main() -> ExitCode {
-    rustix::process::umask(Mode::from(0o077));
+    let login_umask = rustix::process::umask(Mode::from(0o077));
 
-    match launch() {
+    match launch(login_umask) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("sweets-session: {}", error.message);
@@ -37,7 +37,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn launch() -> Result<(), LaunchError> {
+fn launch(login_umask: Mode) -> Result<(), LaunchError> {
     let invocation = Invocation::parse()?;
     let mut session_log = SessionLog::open().map_err(LaunchError::failure)?;
 
@@ -83,6 +83,7 @@ fn launch() -> Result<(), LaunchError> {
     let mut command = Command::new(&sweets);
     command.args(invocation.compositor_arguments);
     configure_session_environment(&mut command);
+    command.env(SESSION_UMASK_ENV, format!("{:04o}", login_umask.bits()));
     if invocation.debug_log {
         configure_debug_log_environment(&mut command);
     }

@@ -112,6 +112,7 @@ fn is_reserved_environment_name(name: &str) -> bool {
             | "DISPLAY"
             | "SWEETS_BACKEND"
             | "SWEETS_SESSION"
+            | "SWEETS_SESSION_UMASK"
             | "XDG_CURRENT_DESKTOP"
             | "XDG_SESSION_DESKTOP"
             | "DESKTOP_SESSION"
