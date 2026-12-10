@@ -709,11 +709,6 @@ impl WindowResize {
 }
 
 impl ShellState {
-    pub(in crate::shell) fn geometry_animation_enabled(&self) -> bool {
-        let spec = self.animations.window_move();
-        self.window_animations_enabled() && spec.enabled() && !spec.duration().is_zero()
-    }
-
     pub(crate) fn prepare_window_resize_frame(
         &mut self,
         output_name: &str,

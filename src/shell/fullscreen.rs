@@ -184,20 +184,7 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         let maximized = !self.desktop.is_maximized(focused);
-        let changed = if maximized
-            || self.desktop.has_suspended_pin(focused)
-            || self.presentation.is_active()
-            || self.geometry_animation_enabled()
-        {
-            self.set_maximized_transactional(focused, maximized)
-        } else {
-            let changed = self.desktop.set_maximized(focused, false);
-            if changed {
-                self.sync_toplevel_configures();
-                self.reconfigure_popups_for_output();
-            }
-            changed
-        };
+        let changed = self.set_maximized_transactional(focused, maximized);
         (changed, self.deliver_keyboard_focus())
     }
 
@@ -215,17 +202,10 @@ impl ShellState {
         else {
             return (false, self.deliver_keyboard_focus());
         };
-        let state_changed = maximized != self.desktop.is_maximized(id);
-        if state_changed
-            && (maximized
-                || self.desktop.has_suspended_pin(id)
-                || self.presentation.is_active()
-                || self.geometry_animation_enabled())
-        {
+        if maximized != self.desktop.is_maximized(id) {
             let changed = self.set_maximized_transactional(id, maximized);
             return (changed, self.deliver_keyboard_focus());
         }
-        let changed = self.desktop.set_maximized(id, maximized);
         let configured = self.sync_toplevel_configure(id);
         if force_configure && !configured {
             self.views
@@ -234,11 +214,7 @@ impl ShellState {
                 .filter(|_| self.desktop.is_mapped(id))
                 .map(View::send_configure);
         }
-        if changed {
-            self.sync_toplevel_configures();
-            self.reconfigure_popups_for_output();
-        }
-        (changed, self.deliver_keyboard_focus())
+        (false, self.deliver_keyboard_focus())
     }
 
     pub(crate) fn set_toplevel_maximized_by_id(
@@ -260,6 +236,7 @@ impl ShellState {
     fn set_maximized_transactional(&mut self, id: crate::desktop::ViewId, maximized: bool) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.set_maximized(id, maximized) {
+            debug!(?id, maximized, "declined maximize state change");
             self.finish_resize_transactions();
             return false;
         }
