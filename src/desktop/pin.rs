@@ -54,11 +54,6 @@ impl DesktopState {
         self.view(id).and_then(ViewRecord::active_pin).is_some()
     }
 
-    pub(crate) fn has_suspended_pin(&self, id: ViewId) -> bool {
-        self.view(id)
-            .is_some_and(|view| view.pin.is_some() && view.active_pin().is_none())
-    }
-
     /// sets one view's pin, refusing the states a pin cannot describe
     pub(crate) fn set_view_pinned(&mut self, id: ViewId, pinned: bool) -> PinOutcome {
         let Some(view) = self.view(id) else {
