@@ -1758,13 +1758,22 @@ impl ShellState {
             self.log_resize_transaction_timeout(&active);
         }
         let ready = active.is_ready_for_handoff();
-        if should_skip_superseded_completion(queued_completion, direct_manipulation, ready) {
-            let next_barrier = self.presentation.queued_barrier();
+        // ready round cannot replace the re-anchored scene with a departed output
+        let departed_output = active
+            .targets
+            .iter()
+            .map(|(_, target)| target.output_name.as_str())
+            .find(|output| self.desktop.output_bounds(output).is_none());
+        if departed_output.is_some()
+            || should_skip_superseded_completion(queued_completion, direct_manipulation, ready)
+        {
+            let next_barrier = self.presentation.queue_latest_with_blocker(None);
             self.rebind_outgoing_presentations(&active.barrier, &next_barrier);
             debug!(
                 generation,
                 members = active.targets.len(),
-                "relayout skipped because an unready round was superseded"
+                ?departed_output,
+                "skipped publishing a superseded resize round"
             );
             active.barrier.signal();
             self.presentation.release_clients(active.blocked_clients);
