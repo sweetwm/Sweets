@@ -339,9 +339,7 @@ impl Presentation {
         if let Some(client) = client {
             self.queued_blocked_clients.record(client);
         }
-        self.queued_barrier
-            .get_or_insert_with(|| Barrier::new(false))
-            .clone()
+        self.queued_barrier()
     }
 
     pub(super) fn queued_barrier(&mut self) -> Barrier {
