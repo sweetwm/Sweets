@@ -1,9 +1,7 @@
-use std::time::Duration;
-
 use smithay::utils::{Logical, Point, Rectangle};
 
 use crate::{
-    animation::{AnimationFrameSample, TransitionGeneration, interpolate_i32},
+    animation::{TransitionGeneration, interpolate_i32},
     desktop::ViewId,
     layout::LayoutRect,
 };
@@ -292,7 +290,6 @@ impl ResizeResidual {
 
 #[derive(Clone, Copy, Debug)]
 struct PendingResizeSample {
-    frame: Option<AnimationFrameSample>,
     geometry: ResizeGeometry,
     progress: f64,
     endpoint: bool,
@@ -446,27 +443,6 @@ impl WindowResize {
         self.core.paced_by(output_name)
     }
 
-    pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
-        self.core.is_coordinated_relayout()
-    }
-
-    #[cfg(test)]
-    pub(in crate::shell) fn new(
-        generation: TransitionGeneration,
-        output_name: String,
-        source: ResizeEnd,
-        target: ResizeEnd,
-        residual: Option<ResizeResidual>,
-        spec: sweets_config::AnimationSpec,
-    ) -> Self {
-        Self::with_core(
-            MotionCore::new(generation, output_name, spec),
-            source,
-            target,
-            residual,
-        )
-    }
-
     pub(in crate::shell) fn participant(
         generation: TransitionGeneration,
         output_name: String,
@@ -474,24 +450,10 @@ impl WindowResize {
         target: ResizeEnd,
         residual: Option<ResizeResidual>,
     ) -> Self {
-        Self::with_core(
-            MotionCore::participant(generation, output_name),
-            source,
-            target,
-            residual,
-        )
-    }
-
-    fn with_core(
-        core: MotionCore,
-        source: ResizeEnd,
-        target: ResizeEnd,
-        residual: Option<ResizeResidual>,
-    ) -> Self {
         let (source, source_visual) = (source.geometry, source.visual);
         let (target, target_visual) = (target.geometry, target.visual);
         Self {
-            core,
+            core: MotionCore::participant(generation, output_name),
             source,
             target,
             source_visual,
@@ -516,31 +478,7 @@ impl WindowResize {
         self.protocol_blurs.resolve(candidate, live_alpha)
     }
 
-    pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
-        let Some((progress, endpoint)) = self.core.begin_sample(sampled_at) else {
-            return false;
-        };
-        let geometry = if self.core.is_source_phase() {
-            self.source
-        } else {
-            interpolate_geometry(self.source, self.target, progress).unwrap_or(self.target)
-        };
-        self.pending = Some(PendingResizeSample {
-            frame: Some(self.core.frame(sampled_at)),
-            geometry,
-            progress,
-            endpoint,
-        });
-        true
-    }
-
-    pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
-        if !self.is_coordinated_relayout() {
-            return false;
-        }
+    pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) {
         let progress = sample.bounded_progress();
         let geometry = if sample.is_source() {
             self.source
@@ -549,35 +487,10 @@ impl WindowResize {
         };
         self.core.prepare_shared();
         self.pending = Some(PendingResizeSample {
-            frame: None,
             geometry,
             progress,
             endpoint: sample.is_endpoint(),
         });
-        true
-    }
-
-    pub(in crate::shell) fn accept(&mut self) -> bool {
-        let Some(pending) = self.pending.take() else {
-            return false;
-        };
-        let (accepted_geometry, accepted_progress) = (pending.geometry, pending.progress);
-        let Some(frame) = pending.frame else {
-            return false;
-        };
-        match self.core.accept_frame(frame, pending.endpoint) {
-            MotionAccept::Rejected => false,
-            MotionAccept::Running => {
-                self.accepted = accepted_geometry;
-                self.accepted_progress = accepted_progress;
-                false
-            }
-            MotionAccept::Endpoint => {
-                self.accepted = self.target;
-                self.accepted_progress = 1.0;
-                true
-            }
-        }
     }
 
     pub(in crate::shell) fn accept_shared(&mut self, accepted: MotionAccept) -> bool {
@@ -692,11 +605,6 @@ impl WindowResize {
         self.pending.is_some_and(|sample| sample.endpoint)
     }
 
-    /// gives this resize back to its own clock
-    pub(in crate::shell) fn resume(&mut self) -> bool {
-        self.core.resume()
-    }
-
     fn accepted_residual(&self) -> Option<ResizeResidual> {
         self.residual_at(self.accepted_progress)
     }
@@ -709,55 +617,6 @@ impl WindowResize {
 }
 
 impl ShellState {
-    pub(crate) fn prepare_window_resize_frame(
-        &mut self,
-        output_name: &str,
-        sampled_at: Duration,
-    ) -> bool {
-        let mut prepared = false;
-        for view in &mut self.views {
-            if let Some(motion) = view
-                .motion
-                .as_mut()
-                .filter(|motion| !motion.is_coordinated_relayout())
-                && let Some(resize) = motion.as_resize_mut()
-                && resize.paced_by(output_name)
-            {
-                prepared |= resize.prepare(sampled_at);
-            }
-        }
-        prepared
-    }
-
-    pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
-        let accepted = self.views.iter().any(|view| {
-            view.motion
-                .as_ref()
-                .filter(|motion| !motion.is_coordinated_relayout())
-                .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| resize.paced_by(output_name) && resize.pending.is_some())
-        });
-        let completed = self
-            .views
-            .iter_mut()
-            .filter_map(|view| {
-                let resize = view
-                    .motion
-                    .as_mut()
-                    .filter(|motion| !motion.is_coordinated_relayout())?
-                    .as_resize_mut()?;
-                (resize.paced_by(output_name) && resize.accept()).then_some(view.id())
-            })
-            .collect::<Vec<_>>();
-        for id in completed {
-            if let Some(view) = self.views.iter_mut().find(|view| view.id() == id) {
-                view.motion = None;
-            }
-        }
-        self.prune_relayout_batch();
-        accepted
-    }
-
     pub(crate) fn materialize_window_resize_frame(&mut self, output_name: &str) -> bool {
         let mut changed = false;
         for resize in self
@@ -779,20 +638,13 @@ impl ShellState {
     }
 
     pub(crate) fn window_resize_paces_output(&self, output_name: &str) -> bool {
-        let relayout_held = self.window_relayout_clock_is_held();
-        self.views.iter().any(|view| {
-            view.motion
-                .as_ref()
-                .and_then(GeometryMotion::as_resize)
-                .is_some_and(|resize| {
-                    resize.draws_on(output_name)
-                        && if resize.is_coordinated_relayout() {
-                            !relayout_held
-                        } else {
-                            !resize.core.is_held()
-                        }
-                })
-        })
+        !self.window_relayout_clock_is_held()
+            && self.views.iter().any(|view| {
+                view.motion
+                    .as_ref()
+                    .and_then(GeometryMotion::as_resize)
+                    .is_some_and(|resize| resize.draws_on(output_name))
+            })
     }
 
     pub(in crate::shell) fn hold_window_resizes(&mut self) -> bool {
@@ -800,9 +652,6 @@ impl ShellState {
         for view in &mut self.views {
             if let Some(resize) = view.motion.as_mut().and_then(GeometryMotion::as_resize_mut) {
                 resize.clear_pending();
-                if !resize.is_coordinated_relayout() {
-                    resize.core.hold();
-                }
                 changed = true;
             }
         }
@@ -1143,6 +992,8 @@ fn translate_rect(rect: LayoutRect, offset: Point<i32, Logical>) -> LayoutRect {
 mod tests {
     use std::time::Duration;
 
+    use super::super::motion::{MotionClock, MotionSample};
+
     use super::{
         ContentInsets, FrozenResizeContent, MixedChangeover, ResizeContentPath, ResizeEnd,
         ResizeGeometry, ResizeResidual, ResizeVisual, WindowResize, interpolate_geometry,
@@ -1164,82 +1015,66 @@ mod tests {
         ResizeContentPath::Mixed(MixedChangeover::of(source, target))
     }
 
-    #[test]
-    fn resize_keeps_curve_bounds_for_owned_and_coordinated_samples() {
-        use super::super::motion::MotionClock;
+    fn prepare_resize(
+        resize: &mut WindowResize,
+        clock: &mut MotionClock,
+        at_ms: u64,
+    ) -> MotionSample {
+        let sample = clock
+            .begin_sample(Duration::from_millis(at_ms))
+            .expect("fresh batch sample");
+        resize.prepare_shared(sample);
+        sample
+    }
 
-        for coordinated in [false, true] {
-            for (curve, overshoots) in [
-                ("0.34, 1.56, 0.64, 1", true),
-                ("0.36, 0, 0.66, -0.56", false),
-            ] {
-                let config = format!(
-                    "sweets.animations({{ enabled = true, window_move = {{ duration = 100, curve = {{ {curve} }} }} }})"
-                );
-                let spec = sweets_config::load_source(
-                    std::path::Path::new("/test/resize.lua"),
-                    config.as_bytes(),
-                )
-                .expect("valid curve")
-                .animations()
-                .window_move();
-                let source = geometry((100, 80), (408, 208), (400, 200));
-                let target = geometry((20, 120), (208, 408), (200, 400));
-                let visual = ResizeVisual {
-                    fade: 1.0,
-                    tab_alpha: 1.0,
-                    radius: sweets_config::CornerRadius::uniform(24),
-                };
-                let end = |geometry| ResizeEnd { geometry, visual };
-                let generation = TransitionGeneration::FIRST;
-                let mut resize = if coordinated {
-                    WindowResize::participant(
-                        generation,
-                        "test".to_owned(),
-                        end(source),
-                        end(target),
-                        None,
-                    )
-                } else {
-                    WindowResize::new(
-                        generation,
-                        "test".to_owned(),
-                        end(source),
-                        end(target),
-                        None,
-                        spec,
-                    )
-                };
-                let mut clock = MotionClock::new(generation, spec);
-                for at in [0, 50, 100] {
-                    let sample = clock
-                        .begin_sample(Duration::from_millis(at))
-                        .expect("fresh sample");
-                    if coordinated {
-                        assert!(resize.prepare_shared(sample));
-                    } else {
-                        assert!(resize.prepare(Duration::from_millis(at)));
-                    }
-                    if at == 50 {
-                        assert_eq!(
-                            resize.pending.expect("prepared resize").progress,
-                            if overshoots { 1.0 } else { 0.0 }
-                        );
-                        assert_eq!(
-                            resize.scene_sample().geometry,
-                            if overshoots { target } else { source }
-                        );
-                    }
-                    let accepted = clock.accept(sample);
-                    let done = if coordinated {
-                        resize.accept_shared(accepted)
-                    } else {
-                        resize.accept()
-                    };
-                    assert_eq!(done, at == 100);
+    #[test]
+    fn resize_keeps_curve_bounds_on_the_shared_clock() {
+        for (curve, overshoots) in [
+            ("0.34, 1.56, 0.64, 1", true),
+            ("0.36, 0, 0.66, -0.56", false),
+        ] {
+            let config = format!(
+                "sweets.animations({{ enabled = true, window_move = {{ duration = 100, curve = {{ {curve} }} }} }})"
+            );
+            let spec = sweets_config::load_source(
+                std::path::Path::new("/test/resize.lua"),
+                config.as_bytes(),
+            )
+            .expect("valid curve")
+            .animations()
+            .window_move();
+            let source = geometry((100, 80), (408, 208), (400, 200));
+            let target = geometry((20, 120), (208, 408), (200, 400));
+            let visual = ResizeVisual {
+                fade: 1.0,
+                tab_alpha: 1.0,
+                radius: sweets_config::CornerRadius::uniform(24),
+            };
+            let end = |geometry| ResizeEnd { geometry, visual };
+            let generation = TransitionGeneration::FIRST;
+            let mut resize = WindowResize::participant(
+                generation,
+                "test".to_owned(),
+                end(source),
+                end(target),
+                None,
+            );
+            let mut clock = MotionClock::new(generation, spec);
+            for at in [0, 50, 100] {
+                let sample = prepare_resize(&mut resize, &mut clock, at);
+                if at == 50 {
+                    assert_eq!(
+                        resize.pending.expect("prepared resize").progress,
+                        if overshoots { 1.0 } else { 0.0 }
+                    );
+                    assert_eq!(
+                        resize.scene_sample().geometry,
+                        if overshoots { target } else { source }
+                    );
                 }
-                assert_eq!(resize.accepted, target);
+                assert_eq!(resize.accept_shared(clock.accept(sample)), at == 100);
             }
+            assert_eq!(resize.accepted, target);
         }
     }
 
@@ -1318,7 +1153,7 @@ mod tests {
             sweets_config::ViewDim::NONE,
             None,
         );
-        let mut resize = WindowResize::new(
+        let mut resize = WindowResize::participant(
             TransitionGeneration::FIRST,
             "test".to_owned(),
             ResizeEnd {
@@ -1330,14 +1165,14 @@ mod tests {
                 visual: appearance.into(),
             },
             None,
-            spec(),
         );
-        resize.prepare(Duration::ZERO);
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST, spec());
+        let sample = prepare_resize(&mut resize, &mut clock, 0);
         assert_eq!(resize.scene_sample().geometry, source);
-        assert!(!resize.accept());
-        resize.prepare(Duration::from_millis(100));
+        assert!(!resize.accept_shared(clock.accept(sample)));
+        let sample = prepare_resize(&mut resize, &mut clock, 100);
         assert_eq!(resize.scene_sample().geometry, target);
-        assert!(resize.accept());
+        assert!(resize.accept_shared(clock.accept(sample)));
     }
 
     #[test]
@@ -1357,29 +1192,29 @@ mod tests {
             geometry,
             visual: appearance.into(),
         };
-        let mut first = WindowResize::new(
+        let mut first = WindowResize::participant(
             TransitionGeneration::FIRST,
             "DP-2".to_owned(),
             end(source),
             end(first_target),
             None,
-            spec(),
         );
-        first.prepare(Duration::ZERO);
-        first.accept();
-        first.prepare(Duration::from_millis(40));
-        first.accept();
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST, spec());
+        for at in [0, 40] {
+            let sample = prepare_resize(&mut first, &mut clock, at);
+            assert!(!first.accept_shared(clock.accept(sample)));
+        }
         let accepted = first.accepted;
 
-        let mut reversed = WindowResize::new(
+        let mut reversed = WindowResize::participant(
             TransitionGeneration::FIRST.next(),
             "DP-1".to_owned(),
             end(accepted),
             end(source),
             None,
-            spec(),
         );
-        reversed.prepare(Duration::from_millis(41));
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST.next(), spec());
+        prepare_resize(&mut reversed, &mut clock, 41);
 
         assert_eq!(reversed.scene_sample().geometry, accepted);
     }
@@ -1398,7 +1233,7 @@ mod tests {
             None,
         );
         let residual = ResizeResidual::new(0.5, (0, 0));
-        let mut resize = WindowResize::new(
+        let mut resize = WindowResize::participant(
             TransitionGeneration::FIRST,
             "test".to_owned(),
             ResizeEnd {
@@ -1410,32 +1245,32 @@ mod tests {
                 visual: appearance.into(),
             },
             Some(residual),
-            spec(),
         );
 
         // the first frame has to reproduce what the opening left on screen,
         // which is the source slot seen through the inherited transform
-        resize.prepare(Duration::ZERO);
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST, spec());
+        let sample = prepare_resize(&mut resize, &mut clock, 0);
         let first = resize.scene_sample();
         assert_eq!(first.geometry, source);
         assert_eq!(first.drawn, residual.applied(source));
-        assert!(!resize.accept());
+        assert!(!resize.accept_shared(clock.accept(sample)));
 
         // half way the slot is between its ends and so is the transform, so
         // the drawn rectangle is neither the slot nor a plain interpolation
-        resize.prepare(Duration::from_millis(50));
+        let sample = prepare_resize(&mut resize, &mut clock, 50);
         let midpoint = resize.scene_sample();
         assert_ne!(midpoint.drawn, midpoint.geometry);
         assert_eq!(midpoint.drawn, residual.at(0.5).applied(midpoint.geometry));
-        assert!(!resize.accept());
+        assert!(!resize.accept_shared(clock.accept(sample)));
 
         // the transform reaches identity exactly when the slot does, so the
         // endpoint is the target and nothing settles it into place
-        resize.prepare(Duration::from_millis(100));
+        let sample = prepare_resize(&mut resize, &mut clock, 100);
         let endpoint = resize.scene_sample();
         assert_eq!(endpoint.geometry, target);
         assert_eq!(endpoint.drawn, target);
-        assert!(resize.accept());
+        assert!(resize.accept_shared(clock.accept(sample)));
         assert!(resize.accepted_residual().is_none());
     }
 
@@ -1452,7 +1287,7 @@ mod tests {
             sweets_config::ViewDim::NONE,
             None,
         );
-        let mut resize = WindowResize::new(
+        let mut resize = WindowResize::participant(
             TransitionGeneration::FIRST,
             "test".to_owned(),
             ResizeEnd {
@@ -1464,10 +1299,12 @@ mod tests {
                 visual: appearance.into(),
             },
             None,
-            spec(),
         );
 
-        resize.prepare(Duration::from_millis(50));
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST, spec());
+        let source_sample = prepare_resize(&mut resize, &mut clock, 0);
+        assert!(!resize.accept_shared(clock.accept(source_sample)));
+        prepare_resize(&mut resize, &mut clock, 50);
         let sample = resize.scene_sample();
         assert_eq!(sample.drawn, sample.geometry);
         assert!(resize.accepted_residual().is_none());
@@ -1486,7 +1323,7 @@ mod tests {
             sweets_config::ViewDim::NONE,
             None,
         );
-        let mut resize = WindowResize::new(
+        let mut resize = WindowResize::participant(
             TransitionGeneration::FIRST,
             "test".to_owned(),
             ResizeEnd {
@@ -1498,7 +1335,6 @@ mod tests {
                 visual: appearance.into(),
             },
             None,
-            spec(),
         );
 
         assert!(!resize.materialized);
@@ -1520,7 +1356,7 @@ mod tests {
             sweets_config::ViewDim::NONE,
             None,
         );
-        let mut resize = WindowResize::new(
+        let mut resize = WindowResize::participant(
             TransitionGeneration::FIRST,
             "test".to_owned(),
             ResizeEnd {
@@ -1532,14 +1368,14 @@ mod tests {
                 visual: appearance.into(),
             },
             None,
-            spec(),
         );
-        resize.prepare(Duration::ZERO);
-        assert!(!resize.accept());
-        resize.prepare(Duration::from_millis(40));
-        assert!(!resize.accept());
+        let mut clock = MotionClock::new(TransitionGeneration::FIRST, spec());
+        let sample = prepare_resize(&mut resize, &mut clock, 0);
+        assert!(!resize.accept_shared(clock.accept(sample)));
+        let sample = prepare_resize(&mut resize, &mut clock, 40);
+        assert!(!resize.accept_shared(clock.accept(sample)));
         assert!(resize.mark_materialized());
-        resize.core.hold();
+        assert!(clock.hold());
         let accepted = resize.scene_sample();
         assert_ne!(accepted.geometry, target);
 
@@ -1689,7 +1525,7 @@ mod tests {
         );
         let visual = appearance.into();
         let generation = TransitionGeneration::FIRST;
-        let mut first = WindowResize::new(
+        let mut first = WindowResize::participant(
             generation,
             "test".to_owned(),
             ResizeEnd {
@@ -1701,9 +1537,8 @@ mod tests {
                 visual,
             },
             None,
-            spec(),
         );
-        let mut second = WindowResize::new(
+        let mut second = WindowResize::participant(
             generation,
             "test".to_owned(),
             ResizeEnd {
@@ -1715,25 +1550,28 @@ mod tests {
                 visual,
             },
             None,
-            spec(),
         );
 
-        for resize in [&mut first, &mut second] {
-            assert!(resize.prepare(Duration::ZERO));
-            assert!(!resize.accept());
-            assert!(resize.prepare(Duration::from_millis(40)));
-        }
+        let mut clock = MotionClock::new(generation, spec());
+        let source_sample = prepare_resize(&mut first, &mut clock, 0);
+        second.prepare_shared(source_sample);
+        let source_accepted = clock.accept(source_sample);
+        assert!(!first.accept_shared(source_accepted));
+        assert!(!second.accept_shared(source_accepted));
+        let sample = prepare_resize(&mut first, &mut clock, 40);
+        second.prepare_shared(sample);
         let first_progress = first.pending.expect("first pending sample").progress;
         let second_progress = second.pending.expect("second pending sample").progress;
         assert_eq!(first_progress, second_progress);
         assert!((first_progress - 0.4).abs() < 0.000_001);
-        assert!(!first.accept());
-        assert!(!second.accept());
+        let accepted = clock.accept(sample);
+        assert!(!first.accept_shared(accepted));
+        assert!(!second.accept_shared(accepted));
 
         let first_accepted = first.accepted;
         let second_accepted = second.accepted;
         let next_generation = generation.next();
-        let mut first_reverse = WindowResize::new(
+        let mut first_reverse = WindowResize::participant(
             next_generation,
             "test".to_owned(),
             ResizeEnd {
@@ -1745,9 +1583,8 @@ mod tests {
                 visual,
             },
             None,
-            spec(),
         );
-        let mut second_reverse = WindowResize::new(
+        let mut second_reverse = WindowResize::participant(
             next_generation,
             "test".to_owned(),
             ResizeEnd {
@@ -1759,10 +1596,10 @@ mod tests {
                 visual,
             },
             None,
-            spec(),
         );
-        assert!(first_reverse.prepare(Duration::from_millis(41)));
-        assert!(second_reverse.prepare(Duration::from_millis(41)));
+        let mut clock = MotionClock::new(next_generation, spec());
+        let sample = prepare_resize(&mut first_reverse, &mut clock, 41);
+        second_reverse.prepare_shared(sample);
         assert_eq!(first_reverse.scene_sample().geometry, first_accepted);
         assert_eq!(second_reverse.scene_sample().geometry, second_accepted);
     }

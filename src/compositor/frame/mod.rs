@@ -74,7 +74,6 @@ impl State {
                 continue;
             }
             self.prepare_window_move_frame(&name, *target);
-            self.prepare_window_resize_frame(&name, *target);
             self.prepare_window_open_frame(&name, *target);
             self.prepare_window_close_frame(&name, *target);
             self.prepare_workspace_transition_frame(&name, *target);
@@ -152,9 +151,6 @@ impl State {
             self.request_redraw();
         }
         if self.accept_window_move_frame(&name) {
-            self.request_redraw();
-        }
-        if !failures.resize && self.accept_window_resize_frame(&name) {
             self.request_redraw();
         }
         if !failures.opening && self.accept_window_open_frame(&name) {

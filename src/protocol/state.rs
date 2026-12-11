@@ -550,15 +550,6 @@ impl State {
             .prepare_window_move_frame(output_name, sampled_at)
     }
 
-    pub(crate) fn prepare_window_resize_frame(
-        &mut self,
-        output_name: &str,
-        sampled_at: std::time::Duration,
-    ) -> bool {
-        self.shell
-            .prepare_window_resize_frame(output_name, sampled_at)
-    }
-
     pub(crate) fn prepare_window_relayout_frame(
         &mut self,
         sampled_at: std::time::Duration,
@@ -628,14 +619,6 @@ impl State {
 
     pub(crate) fn accept_window_move_frame(&mut self, output_name: &str) -> bool {
         let accepted = self.shell.accept_window_move_frame(output_name);
-        if accepted {
-            self.sync_surface_output_membership();
-        }
-        accepted
-    }
-
-    pub(crate) fn accept_window_resize_frame(&mut self, output_name: &str) -> bool {
-        let accepted = self.shell.accept_window_resize_frame(output_name);
         if accepted {
             self.sync_surface_output_membership();
         }
