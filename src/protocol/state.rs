@@ -528,10 +528,17 @@ impl State {
         // the layer scene keeps its own copy because it gates more than
         // admission: an ineligible session must not cache a renderer image for
         // every layer root either.
-        let layers = self
+        let layer_close_changed = self
             .layers
             .replace_close_animation(layer_close_animation(animations));
-        shell || layers || overlays
+        let layer_open = animations.layer_open();
+        let layer_open_changed =
+            (!animations.enabled() || !layer_open.enabled() || layer_open.duration().is_zero())
+                && self.layers.settle_open_transitions();
+        if layer_open_changed {
+            tracing::debug!("settled disabled layer opening animations");
+        }
+        shell || layer_open_changed || layer_close_changed || overlays
     }
 
     pub(crate) fn prepare_window_move_frame(

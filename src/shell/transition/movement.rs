@@ -305,22 +305,28 @@ impl ShellState {
         let settle_workspace =
             master_disabled || previous.workspace_switch() != animations.workspace_switch();
         let workspace_changed = settle_workspace && self.settle_numbered_workspace_transitions();
-        if settle {
-            self.settle_window_relayout()
-                || open_changed
-                || close_changed
-                || minimize_changed
-                || special_changed
-                || workspace_changed
-                || overview_changed
-        } else {
-            open_changed
-                || close_changed
-                || minimize_changed
-                || special_changed
-                || workspace_changed
-                || overview_changed
+        let relayout_changed = settle && self.settle_window_relayout();
+        let disabled = |spec: sweets_config::AnimationSpec| {
+            master_disabled || !spec.enabled() || spec.duration().is_zero()
+        };
+        let border_changed = disabled(animations.border()) && self.settle_border_fades();
+        let opacity_changed = disabled(animations.window_opacity()) && self.settle_opacity_fades();
+        if border_changed || opacity_changed {
+            tracing::debug!(
+                border = border_changed,
+                window_opacity = opacity_changed,
+                "settled disabled appearance animations"
+            );
         }
+        relayout_changed
+            || open_changed
+            || close_changed
+            || minimize_changed
+            || special_changed
+            || workspace_changed
+            || overview_changed
+            || border_changed
+            || opacity_changed
     }
 
     pub(crate) fn prepare_window_move_frame(
