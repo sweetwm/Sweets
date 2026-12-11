@@ -27,7 +27,7 @@ use super::{
 };
 use crate::{
     frame::PlaneAssignment,
-    rendering::{CursorSnapshot, OutputSceneRenderer, color::HdrComposition},
+    rendering::{CursorSnapshot, OutputSceneRenderer, ViewImageCache, color::HdrComposition},
 };
 
 mod colorimetry;
@@ -372,10 +372,10 @@ impl NativeOutput {
                 theme: crate::cursor::CursorThemeSnapshot::empty(),
                 dnd_icon: None,
             };
-            let (renderer, views) = gpu.render_context();
+            // Snapshot retirement needs the policy scene.
             let _ = output.render(
-                renderer,
-                views,
+                gpu.renderer(),
+                &ViewImageCache::new(false),
                 &[],
                 &cursor,
                 crate::rendering::DisplayMode::Normal,
