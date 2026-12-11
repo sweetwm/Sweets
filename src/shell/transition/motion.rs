@@ -209,11 +209,6 @@ impl MotionCore {
         self.damage_commit
     }
 
-    pub(in crate::shell) fn begin_sample(&mut self, sampled_at: Duration) -> Option<(f64, bool)> {
-        let (progress, endpoint) = self.begin_unbounded_sample(sampled_at)?;
-        Some((progress.clamp(0.0, 1.0), endpoint))
-    }
-
     /// samples full eased travel, each property decides its own bounds
     pub(in crate::shell) fn begin_unbounded_sample(
         &mut self,
@@ -403,14 +398,17 @@ impl GeometryMotion {
     pub(in crate::shell) const fn is_coordinated_relayout(&self) -> bool {
         match self {
             Self::Move(movement) => movement.is_coordinated_relayout(),
-            Self::Resize(resize) => resize.is_coordinated_relayout(),
+            Self::Resize(_) => true,
         }
     }
 
     pub(in crate::shell) fn prepare_shared(&mut self, sample: MotionSample) -> bool {
         match self {
             Self::Move(movement) => movement.prepare_shared(sample),
-            Self::Resize(resize) => resize.prepare_shared(sample),
+            Self::Resize(resize) => {
+                resize.prepare_shared(sample);
+                true
+            }
         }
     }
 
@@ -457,13 +455,6 @@ impl GeometryMotion {
         match self {
             Self::Resize(resize) => Some(resize),
             Self::Move(_) => None,
-        }
-    }
-
-    pub(in crate::shell) fn resume(&mut self) -> bool {
-        match self {
-            Self::Move(movement) => movement.resume(),
-            Self::Resize(resize) => resize.resume(),
         }
     }
 
@@ -561,8 +552,8 @@ impl crate::shell::ShellState {
     pub(in crate::shell) fn resume_ownerless_motions(&mut self) -> bool {
         let mut resumed = self.resume_window_relayout_clock();
         for view in &mut self.views {
-            if let Some(motion) = view.motion.as_mut() {
-                resumed |= motion.resume();
+            if let Some(movement) = view.motion.as_mut().and_then(GeometryMotion::as_move_mut) {
+                resumed |= movement.resume();
             }
         }
         resumed
@@ -838,18 +829,28 @@ mod tests {
             core
         };
         let mut core = started(Duration::ZERO);
-        assert!(core.begin_sample(Duration::from_millis(50)).is_some());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(50))
+                .is_some()
+        );
 
         core.hold();
-        assert!(core.begin_sample(Duration::from_millis(60)).is_none());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(60))
+                .is_none()
+        );
 
         assert!(core.resume());
         assert!(!core.is_held());
         let mut unheld = started(Duration::ZERO);
-        assert!(unheld.begin_sample(Duration::from_millis(50)).is_some());
+        assert!(
+            unheld
+                .begin_unbounded_sample(Duration::from_millis(50))
+                .is_some()
+        );
         assert_eq!(
-            core.begin_sample(Duration::from_millis(70)),
-            unheld.begin_sample(Duration::from_millis(70))
+            core.begin_unbounded_sample(Duration::from_millis(70)),
+            unheld.begin_unbounded_sample(Duration::from_millis(70))
         );
         // only a hold is released; a running motion is already its own owner.
         assert!(!core.resume());
@@ -864,13 +865,25 @@ mod tests {
         );
         let frame = core.frame(Duration::ZERO);
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Running);
-        assert!(core.begin_sample(Duration::from_millis(50)).is_some());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(50))
+                .is_some()
+        );
         // the other monitor's prediction lands earlier, and is refused
-        assert!(core.begin_sample(Duration::from_millis(44)).is_none());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(44))
+                .is_none()
+        );
         // so is the same instant offered twice
-        assert!(core.begin_sample(Duration::from_millis(50)).is_none());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(50))
+                .is_none()
+        );
         // only a later one advances it
-        assert!(core.begin_sample(Duration::from_millis(51)).is_some());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(51))
+                .is_some()
+        );
     }
 
     #[test]
@@ -918,7 +931,10 @@ mod tests {
         );
         core.hold();
         assert!(core.is_held());
-        assert!(core.begin_sample(Duration::from_millis(10)).is_none());
+        assert!(
+            core.begin_unbounded_sample(Duration::from_millis(10))
+                .is_none()
+        );
         let frame = core.frame(Duration::from_millis(10));
         assert_eq!(core.accept_frame(frame, false), MotionAccept::Rejected);
     }
@@ -931,7 +947,9 @@ mod tests {
             sweets_config::AnimationSpec::default(),
         );
         assert!(core.is_source_phase());
-        let (progress, endpoint) = core.begin_sample(Duration::ZERO).expect("source samples");
+        let (progress, endpoint) = core
+            .begin_unbounded_sample(Duration::ZERO)
+            .expect("source samples");
         assert!((progress - 0.0).abs() < f64::EPSILON);
         assert!(!endpoint);
         let frame = core.frame(Duration::ZERO);
