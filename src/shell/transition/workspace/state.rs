@@ -131,9 +131,6 @@ impl WorkspaceTransition {
     }
 
     pub(super) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
         let (progress, endpoint) = match self.progress {
             Progress::Clocked { .. } => {
                 let Some(sample) = self.core.begin_unbounded_sample(sampled_at) else {
@@ -142,9 +139,11 @@ impl WorkspaceTransition {
                 sample
             }
             Progress::Driven(position) => {
-                if position == self.accepted_progress
-                    || !self.core.begin_external_sample(sampled_at)
-                {
+                if position == self.accepted_progress {
+                    self.pending = None;
+                    return false;
+                }
+                if !self.core.begin_external_sample(sampled_at) {
                     return false;
                 }
                 (position, false)

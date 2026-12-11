@@ -30,6 +30,31 @@ fn intent(source: u8, target: u8) -> WorkspaceSwitchIntent {
 }
 
 #[test]
+fn unsubmitted_workspace_sample_yields_to_the_current_frame() {
+    let first = crate::desktop::ViewId::for_test(1);
+    let second = crate::desktop::ViewId::for_test(2);
+    let geometry = LayoutRect::new((0, 0), (100, 80));
+    let mut slide = WorkspaceTransition::new(
+        TransitionGeneration::FIRST,
+        intent(1, 2),
+        vec![(first, geometry, geometry)],
+        vec![(second, geometry, geometry)],
+        None,
+    )
+    .expect("visible switch");
+    assert!(slide.prepare(Duration::ZERO));
+    assert!(!slide.accept());
+    assert!(slide.prepare(Duration::from_millis(50)));
+    assert_eq!(slide.accepted_offset(second).map(|p| p.x), Some(100));
+    assert!(slide.prepare(Duration::from_millis(150)));
+    assert_eq!(
+        slide.geometry(second, true).map(|value| value.0),
+        Some(geometry)
+    );
+    assert!(slide.accept());
+}
+
+#[test]
 fn switch_starts_exactly_and_reverse_retargets_from_accepted_pixels() {
     let mut desktop = DesktopState::default();
     let first = desktop.create_view(false).expect("first view id");
@@ -120,6 +145,11 @@ fn driven_reversal_stalls_and_release_uses_only_accepted_pixels() {
             assert!(!driven.prepare(Duration::from_secs(100)));
         }
         assert!(!driven.drive(f64::NAN));
+        assert!(driven.drive(0.8));
+        assert!(driven.prepare(Duration::from_millis(25)));
+        assert!(driven.drive(0.3));
+        assert!(!driven.prepare(Duration::from_millis(27)));
+        assert!(!driven.paces());
         // this position has never reached the renderer and must not become
         // the origin of either release animation
         assert!(driven.drive(0.9));

@@ -328,7 +328,10 @@ impl WindowVisibilityFade {
     }
 
     pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
+        if self
+            .pending
+            .is_some_and(|sample| sampled_at <= sample.frame.sampled_at())
+        {
             return false;
         }
         let (progress, endpoint) = match self.phase {
@@ -667,6 +670,23 @@ mod tests {
 
     fn fade(spec: sweets_config::WindowAnimationSpec) -> WindowVisibilityFade {
         WindowVisibilityFade::new(TransitionGeneration::FIRST, outer(), Some(resolved(spec)))
+    }
+
+    #[test]
+    fn unsubmitted_close_sample_yields_to_the_current_frame() {
+        let mut close = fade(fade_spec());
+        assert!(close.begin(VisibilityDirection::Out));
+        assert!(close.prepare(Duration::ZERO));
+        assert!(close.prepare(Duration::from_millis(150)));
+        assert_eq!(close.scene_sample().alpha, 1.0);
+        assert!(!close.accept());
+
+        assert!(close.prepare(Duration::from_millis(200)));
+        assert_eq!(close.scene_sample().alpha, 0.5);
+        assert_eq!(close.accepted_sample().alpha, 1.0);
+        assert!(close.prepare(Duration::from_millis(300)));
+        assert_eq!(close.scene_sample().alpha, 0.0);
+        assert!(close.accept());
     }
 
     #[test]

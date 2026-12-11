@@ -70,6 +70,9 @@ impl State {
         for (output, target) in output_targets {
             let name = output.name();
             self.prepare_output_timing(output, *target);
+            if !ready_outputs.contains(&name) {
+                continue;
+            }
             self.prepare_window_move_frame(&name, *target);
             self.prepare_window_resize_frame(&name, *target);
             self.prepare_window_open_frame(&name, *target);

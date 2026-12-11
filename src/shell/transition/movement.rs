@@ -121,9 +121,6 @@ impl WindowMovement {
     }
 
     pub(in crate::shell) fn prepare(&mut self, sampled_at: Duration) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
         let Some((progress, endpoint)) = self.core.begin_unbounded_sample(sampled_at) else {
             return false;
         };
@@ -902,5 +899,8 @@ mod tests {
         assert!(!movement.prepare(Duration::from_millis(45)));
         assert!(movement.prepare(Duration::from_millis(52)));
         assert!(movement.scene_geometry().outer.location.0 >= before_handoff);
+        assert!(movement.prepare(Duration::from_secs(2)));
+        assert_eq!(movement.scene_geometry(), target);
+        assert!(movement.accept());
     }
 }
