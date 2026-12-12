@@ -44,6 +44,7 @@ skip = [
     { name = "rustix", version = "=0.38.44" },
     { name = "syn", version = "=2.0.119" },
     { name = "miniz_oxide", version = "=0.8.9" },
+    { name = "downcast-rs", version = "=1.2.1" },
 ]
 skip-tree = []
 
@@ -51,4 +52,4 @@ skip-tree = []
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = ["https://github.com/Smithay/smithay.git"]
+allow-git = ["https://github.com/naurissteins/smithay.git"]

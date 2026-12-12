@@ -261,26 +261,25 @@ impl State {
             return;
         }
         self.backend.update_keyboard_leds(leds);
-        if self
-            .backend
-            .native_mut()
-            .is_some_and(|backend| !backend.has_outputs())
-        {
-            error!("native session resumed without a usable output");
-            self.fatal_error = Some(RuntimeError::message(
-                "native session resumed without a usable output",
-            ));
-            return;
-        }
         self.resume_capture();
         self.seed_hot_corners();
         self.resume_native_input_method();
         self.resume_native_pointer_interactions();
         self.capture_engine.invalidate();
+        if matches!(&self.backend, crate::backend::Backend::Native(backend) if !backend.has_outputs())
+        {
+            self.cancel_native_recovery(loop_handle);
+            self.native_recovery.wait_for_output();
+            info!("native session resumed without outputs; waiting for a usable output");
+            return;
+        }
         self.render_native_resume_outputs(loop_handle);
     }
 
-    fn render_native_resume_outputs(&mut self, loop_handle: &LoopHandle<'static, State>) {
+    pub(super) fn render_native_resume_outputs(
+        &mut self,
+        loop_handle: &LoopHandle<'static, State>,
+    ) {
         // output synchronization requests a normal deferred redraw. Consume it
         // here because reset_state requires the first post-resume render to
         // queue a real frame before the VT can be considered recovered.
@@ -300,6 +299,9 @@ impl State {
                 return;
             }
         };
+        if self.native_recovery.waiting_to_retry_modeset() {
+            return;
+        }
         if status.session_deactivated {
             self.cancel_native_recovery(loop_handle);
             return;
@@ -526,7 +528,31 @@ impl State {
         only_output: Option<&smithay::output::Output>,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Result<crate::backend::NativeRenderStatus, RuntimeError> {
-        let status = self.render_native_outputs(only_output)?;
+        // Client damage and unrelated vblanks can arrive before recovery runs.
+        // Let the recovery deadline own the next submission after rejection.
+        if self.native_recovery.waiting_to_retry_modeset() {
+            return Ok(crate::backend::NativeRenderStatus::default());
+        }
+        let status = match self.render_native_outputs(only_output) {
+            Ok(status) => status,
+            Err(error) => {
+                let Some((output, generation)) = error
+                    .source
+                    .downcast_ref::<crate::backend::NativeBackendError>()
+                    .and_then(crate::backend::NativeBackendError::rejected_modeset_output)
+                    .and_then(|output| {
+                        self.native_recovery
+                            .defer_rejected_modeset(output)
+                            .map(|generation| (output, generation))
+                    })
+                else {
+                    return Err(error);
+                };
+                warn!(output, %error, "first native modeset after resume rejected; waiting to retry with fresh DRM state");
+                self.arm_native_recovery(generation, loop_handle);
+                return Ok(crate::backend::NativeRenderStatus::default());
+            }
+        };
         self.update_native_queue_retry(&status, loop_handle)?;
         Ok(status)
     }

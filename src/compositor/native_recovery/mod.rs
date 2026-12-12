@@ -30,7 +30,7 @@ impl State {
         loop_handle: &LoopHandle<'static, State>,
     ) {
         let outputs = self.native_recovery.pending_outputs(generation);
-        if outputs.is_empty() {
+        if outputs.is_empty() || self.native_recovery.has_timer() {
             return;
         }
         let timer_loop_handle = loop_handle.clone();
@@ -104,6 +104,7 @@ impl State {
             .into_iter()
             .filter_map(|(name, powered)| powered.then_some(name))
             .collect::<BTreeSet<_>>();
+        let was_waiting_to_retry = self.native_recovery.waiting_to_retry_modeset();
         match self.native_recovery.timeout(generation, &powered_outputs) {
             TimeoutDecision::Stale => {}
             TimeoutDecision::Complete(summary) => {
@@ -113,6 +114,9 @@ impl State {
                     elapsed_ms = summary.elapsed.as_millis(),
                     "native recovery targets were removed or powered off before presentation"
                 );
+                if was_waiting_to_retry {
+                    self.request_redraw();
+                }
             }
             TimeoutDecision::Retry {
                 generation,
