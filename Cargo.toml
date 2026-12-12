@@ -37,7 +37,7 @@ nix = { version = "0.31.3", default-features = false, features = [
     "socket",
     "user",
 ] }
-rand = "0.10.2"
+rand = "0.10.4"
 rustix = { version = "1.1.6", features = ["linux_5_1", "process", "system"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.157"
@@ -50,7 +50,7 @@ tracing = { version = "0.1.44", features = [
 ] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 xkbcommon = { version = "0.9.0", default-features = false }
-xcursor = "=0.3.10"
+xcursor = "=0.3.12"
 
 [workspace.lints.rust]
 unsafe_code = "deny"
@@ -75,7 +75,7 @@ input = { version = "0.10.0", default-features = false, features = [
 nix.workspace = true
 pangocairo = "0.21.5"
 resvg = { version = "0.47.0", default-features = false }
-roxmltree = "0.21"
+roxmltree = "0.21.2"
 rand.workspace = true
 rustix = { workspace = true, features = ["time"] }
 serde.workspace = true
