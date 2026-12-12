@@ -61,7 +61,6 @@ impl State {
             debug!(%error, ?selected, "XWayland RandR primary output is not ready yet");
             return;
         }
-        // Smithay queues the write; its getter flushes the same connection.
         match xwm.get_randr_primary_output() {
             Ok(actual) => debug!(
                 ?selected,

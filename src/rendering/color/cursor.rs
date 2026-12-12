@@ -214,6 +214,7 @@ fn encode_storage(storage: UnderlyingStorage<'_>, sdr_white: u16) -> Result<Memo
             .ok_or(Refusal::Unreadable)
     };
     let (encoded, width, height) = match storage {
+        UnderlyingStorage::SolidColor(_) => return Err(Refusal::NoMemory),
         UnderlyingStorage::Memory(memory) => {
             let opaque = opaque(memory.format())?;
             let (width, height) = (memory.size().w, memory.size().h);

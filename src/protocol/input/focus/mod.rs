@@ -124,6 +124,24 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
         }
     }
 
+    fn key_repeat(
+        &self,
+        seat: &Seat<State>,
+        state: &mut State,
+        key: KeysymHandle<'_>,
+        serial: Serial,
+        time: InputTime,
+    ) {
+        match self {
+            Self::Wayland(surface) => {
+                KeyboardTarget::key_repeat(surface, seat, state, key, serial, time)
+            }
+            Self::X11(surface) => {
+                KeyboardTarget::key_repeat(surface.as_ref(), seat, state, key, serial, time)
+            }
+        }
+    }
+
     fn modifiers(
         &self,
         seat: &Seat<State>,

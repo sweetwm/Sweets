@@ -892,6 +892,13 @@ impl State {
             return Ok(());
         }
         match self.backend {
+            Backend::Native(ref backend)
+                if self.native_recovery.waiting_for_output()
+                    && backend.rendering_active()
+                    && backend.has_outputs() =>
+            {
+                self.render_native_resume_outputs(loop_handle);
+            }
             Backend::Native(_) => {
                 let _ = self.render_native_outputs_with_queue_recovery(None, loop_handle)?;
             }

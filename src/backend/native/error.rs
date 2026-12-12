@@ -165,9 +165,36 @@ impl ScanoutError {
 
 #[cfg(test)]
 mod tests {
-    use super::ScanoutError;
-    use smithay::backend::drm::DrmError;
+    use super::{NativeBackendError, ScanoutError};
+    use smithay::{
+        backend::drm::{DrmError, compositor::FrameError},
+        reexports::drm::control::from_u32,
+    };
     use std::{error::Error, fmt, io};
+
+    #[test]
+    fn rejected_modeset_is_specific_to_a_queued_atomic_test() {
+        let failed_test = || {
+            let crtc = from_u32(63).expect("valid CRTC handle");
+            Box::new(FrameError::<io::Error, io::Error, io::Error>::DrmError(
+                DrmError::TestFailed(crtc),
+            ))
+        };
+        for (source, expected) in [
+            (ScanoutError::Queue(failed_test()), Some("HDMI-A-2")),
+            (ScanoutError::Render(failed_test()), None),
+            (
+                ScanoutError::Queue(Box::new(io::Error::from_raw_os_error(22))),
+                None,
+            ),
+        ] {
+            let error = NativeBackendError::RenderOutput {
+                output: "HDMI-A-2".into(),
+                source,
+            };
+            assert_eq!(error.rejected_modeset_output(), expected);
+        }
+    }
 
     #[derive(Debug)]
     struct WrappedIo(io::Error);
@@ -407,6 +434,30 @@ impl Error for NativeBackendError {
             Self::ResumeOutput { source, .. } => Some(source),
             Self::PowerOutput { source, .. } => Some(source),
         }
+    }
+}
+
+impl NativeBackendError {
+    /// the first frame's atomic modeset was rejected before submission
+    pub(crate) fn rejected_modeset_output(&self) -> Option<&str> {
+        let Self::RenderOutput {
+            output,
+            source: ScanoutError::Queue(source),
+        } = self
+        else {
+            return None;
+        };
+        let mut cause = Some(source.as_ref() as &dyn Error);
+        while let Some(error) = cause {
+            if matches!(
+                error.downcast_ref::<DrmError>(),
+                Some(DrmError::TestFailed(_))
+            ) {
+                return Some(output);
+            }
+            cause = error.source();
+        }
+        None
     }
 }
 

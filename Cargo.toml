@@ -67,7 +67,7 @@ workspace = true
 
 [dependencies]
 calloop.workspace = true
-glam = "0.33.3"
+glam = "0.34.0"
 # Smithay shares this dependency, enable custom acceleration and earlier device settings
 input = { version = "0.10.0", default-features = false, features = [
     "libinput_1_23",
@@ -80,7 +80,7 @@ rand.workspace = true
 rustix = { workspace = true, features = ["time"] }
 serde.workspace = true
 serde_json.workspace = true
-smithay = { git = "https://github.com/Smithay/smithay.git", rev = "fd8e3f50f9556aa6c0485989d1d49ff2c5eefae1", default-features = false, features = [
+smithay = { git = "https://github.com/naurissteins/smithay.git", rev = "c0dc23ffa3812f610d45c410f6cc6f06d2b3f98d", default-features = false, features = [
     "backend_drm",
     "backend_egl",
     "backend_gbm",
