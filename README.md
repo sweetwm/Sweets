@@ -6,7 +6,7 @@
   
 ![GitHub last commit](https://img.shields.io/github/last-commit/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=a6e3a1)
 ![GitHub repo size](https://img.shields.io/github/repo-size/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=d3bfe6)
-![AUR Version](https://img.shields.io/aur/version/matuwall?style=for-the-badge&labelColor=181825&color=b4befe)
+![AUR Version](https://img.shields.io/aur/version/sweets-bin?style=for-the-badge&labelColor=181825&color=b4befe)
 ![GitHub Repo stars](https://img.shields.io/github/stars/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=f9e2af)
 
 A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts including scrolling and dwindle, floating windows, scratchpads, special workspaces, blur, shadows, fluid animations and more.
