@@ -160,7 +160,9 @@ jobs:
 
   release:
     name: Release
-    if: vars.RUN_CI == 'true' && startsWith(github.ref, 'refs/tags/v')
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      vars.RUN_CI == 'true' && startsWith(github.ref, 'refs/tags/v')
     needs:
       [fmt, clippy, check, test, dependencies, packaging, nix, release-check]
     permissions:
