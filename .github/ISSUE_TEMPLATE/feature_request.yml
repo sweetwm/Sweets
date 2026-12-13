@@ -1,0 +1,36 @@
+name: Feature request
+description: Suggest a new feature or a change to Sweets
+title: "[FEATURE] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe what you are trying to do and what gets in the way. A complete design is not needed.
+      placeholder: I often want to ..., but right now I have to ...
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like to happen?
+      description: Optional. Describe the result you hope for. A configuration sketch or keybind idea is welcome.
+      placeholder: Ideally, Sweets would ...
+    validations:
+      required: false
+  - type: textarea
+    id: attempts
+    attributes:
+      label: Current workaround
+      description: Optional. Configuration, rules, keybinds, or `sweets msg` commands you already explored.
+      placeholder: My current setup uses ..., which falls short because ...
+    validations:
+      required: false
+  - type: textarea
+    id: references
+    attributes:
+      label: Examples or references
+      description: Optional. Links, related issues, or how another compositor handles it. Screenshots or recordings can be dragged into this box.
+    validations:
+      required: false
