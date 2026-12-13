@@ -38,7 +38,7 @@ Depends: $depends, libegl1, libwayland-client0
 Recommends: xwayland, xdg-desktop-portal-gtk, xdg-desktop-portal-wlr, foot | x-terminal-emulator
 Section: x11
 Priority: optional
-Homepage: https://github.com/naurissteins/Sweets
+Homepage: https://github.com/sweetwm/Sweets
 Description: Dynamic Wayland compositor
  Sweets is a keyboard-driven Wayland compositor with dynamic tiling
  layouts, floating windows, workspaces and Lua configuration.

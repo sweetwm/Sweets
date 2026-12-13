@@ -125,7 +125,7 @@ in
 
       meta = {
         description = cargoToml.package.description;
-        homepage = "https://github.com/naurissteins/Sweets";
+        homepage = "https://github.com/sweetwm/Sweets";
         license = lib.licenses.gpl3Plus;
         mainProgram = "sweets";
         platforms = lib.platforms.linux;

@@ -37,7 +37,7 @@ xbps-create \
   --pkgver "sweets-${version//-/}_1" \
   --desc "Dynamic Wayland compositor" \
   --license GPL-3.0-or-later \
-  --homepage https://github.com/naurissteins/Sweets \
+  --homepage https://github.com/sweetwm/Sweets \
   --maintainer "Nauris Steins <me@naurissteins.com>" \
   --dependencies "$(printf '%s\n' "${deps[@]}" | sort -u | tr '\n' ' ')" \
   --shlib-requires "$(tr '\n' ' ' <<< "$sonames")" \
