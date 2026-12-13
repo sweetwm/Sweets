@@ -1,5 +1,7 @@
 name: Bug report
-description: Report a problem with Sweets.
+description: Report a problem with Sweets
+title: "[BUG] "
+labels: ["bug"]
 body:
   - type: textarea
     id: problem
@@ -12,19 +14,40 @@ body:
     id: reproduction
     attributes:
       label: Steps to reproduce
-      description: Include the affected application and its version when relevant.
+      description: |
+        The actions that make the problem appear, starting from a fresh session if you can. Include the keybind,
+        command, or configuration snippet involved, the affected application and its version, and whether it
+        happens every time or only sometimes. Leave this blank if you are not sure.
+      placeholder: |
+        1. Start Sweets with ...
+        2. Open ...
+        3. Press ...
+        4. The window ... instead of ...
     validations:
-      required: true
+      required: false
+  - type: input
+    id: regression
+    attributes:
+      label: Last working version
+      description: If this used to work, name the last version or commit where it did.
+      placeholder: "Optional: a version or commit hash"
+    validations:
+      required: false
   - type: textarea
     id: system
     attributes:
       label: System information
-      description: Paste `sweets msg system-info`. If Sweets cannot start, use `sweets --system-info` and mention how it was installed.
+      description: |
+        Optional, but helpful for crashes and display, input, or rendering problems. Paste `sweets msg system-info`.
+        If Sweets cannot start, use `sweets --system-info` and mention how it was installed.
       render: text
     validations:
-      required: true
+      required: false
   - type: textarea
     id: context
     attributes:
       label: Relevant configuration and logs
-      description: Include the smallest relevant configuration and log excerpts. Review them for personal information before posting.
+      description: |
+        Include the smallest relevant configuration and log excerpts. See the
+        [troubleshooting guide](https://sweetwm.org/docs/troubleshooting) for how to collect logs.
+        Review them for personal information before posting. Screenshots or recordings can be dragged into this box.
