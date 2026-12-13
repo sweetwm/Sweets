@@ -4,10 +4,10 @@
 
 <div align=center>
   
-![GitHub last commit](https://img.shields.io/github/last-commit/naurissteins/Matuwall?style=for-the-badge&labelColor=181825&color=a6e3a1)
-![GitHub repo size](https://img.shields.io/github/repo-size/naurissteins/Matuwall?style=for-the-badge&labelColor=181825&color=d3bfe6)
+![GitHub last commit](https://img.shields.io/github/last-commit/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=a6e3a1)
+![GitHub repo size](https://img.shields.io/github/repo-size/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=d3bfe6)
 ![AUR Version](https://img.shields.io/aur/version/matuwall?style=for-the-badge&labelColor=181825&color=b4befe)
-![GitHub Repo stars](https://img.shields.io/github/stars/naurissteins/Matuwall?style=for-the-badge&labelColor=181825&color=f9e2af)
+![GitHub Repo stars](https://img.shields.io/github/stars/sweetwm/Sweets?style=for-the-badge&labelColor=181825&color=f9e2af)
 
 A dynamic Wayland compositor with a sweet tooth for clean frames: eight layouts including scrolling and dwindle, floating windows, scratchpads, special workspaces, blur, shadows, fluid animations and more.
 
@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/9aed235b-bfbf-4138-8508-a634eaaed3b3
 </div>
 
 > [!IMPORTANT]
-> Sweets is in beta, so expect bugs and rough edges. It will stay in beta until it has been tested on a wide range of hardware and setups. If something breaks, please [open an issue](https://github.com/naurissteins/Sweets/issues)
+> Sweets is in beta, so expect bugs and rough edges. It will stay in beta until it has been tested on a wide range of hardware and setups. If something breaks, please [open an issue](https://github.com/sweetwm/Sweets/issues)
 
 ---
 
