@@ -1,8 +1,11 @@
 use smithay::{
-    backend::{allocator::dmabuf::Dmabuf, renderer::gles::GlesMapping},
+    backend::{
+        allocator::dmabuf::Dmabuf, drm::compositor::Submission, renderer::gles::GlesMapping,
+    },
     output::Output,
     reexports::drm::control::crtc,
 };
+use sweets_ipc::{TearingFallback, WindowId};
 use tracing::{info, trace, warn};
 
 use super::{
@@ -21,6 +24,7 @@ pub(crate) struct NativeRenderStatus {
     pub(crate) queued_outputs: Vec<Output>,
     pub(crate) queue_retry_outputs: Vec<Output>,
     pub(crate) no_damage_outputs: Vec<Output>,
+    pub(crate) tearing: Vec<(Output, TearingObservation)>,
     pub(crate) frame_states: Vec<NativeFrameState>,
     pub(crate) output_count: usize,
     pub(crate) queued_count: usize,
@@ -33,6 +37,20 @@ pub(crate) struct NativeRenderStatus {
     pub(crate) opening_failed: bool,
     pub(crate) closing_failed: bool,
     pub(crate) animation_resources: Vec<(Output, crate::rendering::AnimationSnapshotStats)>,
+}
+
+pub(crate) struct NativeRenderTarget {
+    pub(crate) output: Output,
+    pub(crate) fullscreen: bool,
+    pub(crate) tearing: crate::rendering::TearingIntent,
+}
+
+pub(crate) struct TearingObservation {
+    pub(crate) candidate: Option<WindowId>,
+    pub(crate) rule: Option<bool>,
+    pub(crate) client_hint_async: Option<bool>,
+    pub(crate) fallback: Option<TearingFallback>,
+    pub(crate) submission: Option<Submission>,
 }
 
 pub(crate) struct NativeFrameState {
@@ -80,13 +98,36 @@ impl NativeBackend {
             })
     }
 
+    pub(crate) fn has_tearing_opt_in(&self) -> bool {
+        self.devices
+            .values()
+            .flat_map(|device| device.outputs())
+            .any(|output| output.allow_tearing())
+    }
+
+    pub(crate) fn output_tearing_gate(
+        &self,
+        output: &Output,
+    ) -> (Option<TearingFallback>, bool, bool) {
+        self.devices
+            .values()
+            .flat_map(|device| device.outputs())
+            .find(|native| native.output() == output)
+            .map_or((Some(TearingFallback::Disabled), false, false), |native| {
+                (
+                    native.tearing_gate(),
+                    native.allow_tearing(),
+                    native.bypass_tearing_deadline(),
+                )
+            })
+    }
+
     pub(crate) fn render(
         &mut self,
-        selected_outputs: &[smithay::output::Output],
+        targets: &[NativeRenderTarget],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: crate::rendering::DisplayMode,
-        fullscreen_outputs: &[String],
     ) -> Result<NativeRenderStatus, NativeBackendError> {
         if !self.rendering_active() {
             return Ok(NativeRenderStatus::default());
@@ -94,24 +135,28 @@ impl NativeBackend {
         let mut status = NativeRenderStatus::default();
         let mut access_loss = None;
         for device in self.devices.values_mut().filter(|device| {
-            device
-                .outputs()
-                .any(|output| selected_outputs.contains(output.output()))
+            device.outputs().any(|output| {
+                targets
+                    .iter()
+                    .any(|target| target.output == *output.output())
+            })
         }) {
-            let outcomes =
-                match device.render(selected_outputs, surfaces, cursor, mode, fullscreen_outputs) {
-                    Ok(outcomes) => outcomes,
-                    Err((output, source)) if source.is_session_access_loss() => {
-                        access_loss = Some((output, source));
-                        break;
-                    }
-                    Err((output, source)) => {
-                        return Err(NativeBackendError::RenderOutput { output, source });
-                    }
-                };
+            let outcomes = match device.render(targets, surfaces, cursor, mode) {
+                Ok(outcomes) => outcomes,
+                Err((output, source)) if source.is_session_access_loss() => {
+                    access_loss = Some((output, source));
+                    break;
+                }
+                Err((output, source)) => {
+                    return Err(NativeBackendError::RenderOutput { output, source });
+                }
+            };
             for (output, result) in outcomes {
                 status.output_count += 1;
                 let outcome = result.outcome;
+                if let Some(tearing) = result.tearing {
+                    status.tearing.push((output.clone(), tearing));
+                }
                 status.resize_failed |= result.resize_failed;
                 status.opening_failed |= result.opening_failed;
                 status.closing_failed |= result.closing_failed;

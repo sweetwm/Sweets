@@ -121,7 +121,7 @@ impl State {
         self.notify_timing_clients(result.clients);
     }
 
-    pub(in crate::protocol) fn has_fifo_barrier_for_output(&self, output: &Output) -> bool {
+    pub(crate) fn has_fifo_barrier_for_output(&self, output: &Output) -> bool {
         let output_name = output.name();
         self.live_timing_surfaces().into_iter().any(|surface| {
             with_states(&surface, |states| {

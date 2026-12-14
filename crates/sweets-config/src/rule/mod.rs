@@ -31,6 +31,7 @@ pub struct WindowRule {
     opening_policy: OpeningPolicy,
     pub(crate) appearance_policy: AppearancePolicy,
     pub(crate) popup_policy: PopupAppearancePolicy,
+    tearing: Option<bool>,
 }
 
 impl WindowRule {
@@ -39,12 +40,14 @@ impl WindowRule {
         opening_policy: OpeningPolicy,
         appearance_policy: AppearancePolicy,
         popup_policy: PopupAppearancePolicy,
+        tearing: Option<bool>,
     ) -> Self {
         Self {
             matcher,
             opening_policy,
             appearance_policy,
             popup_policy,
+            tearing,
         }
     }
 
@@ -66,6 +69,11 @@ impl WindowRule {
     /// live popup appearance properties contributed when this rule matches
     pub fn popup_policy(&self) -> PopupAppearancePolicy {
         self.popup_policy
+    }
+
+    /// live tearing preference contributed by this rule
+    pub fn tearing(&self) -> Option<bool> {
+        self.tearing
     }
 
     fn owned_bytes(&self) -> usize {
@@ -117,6 +125,14 @@ pub fn resolve_opening_policy(
     resolved.finish()
 }
 
+/// resolves the last matching explicit live tearing preference
+pub fn resolve_tearing(rules: &[WindowRule], identity: &ViewIdentity) -> Option<bool> {
+    rules
+        .iter()
+        .rev()
+        .find_map(|rule| rule.tearing().filter(|_| rule.matcher().matches(identity)))
+}
+
 #[cfg(test)]
 mod special_tests {
     use std::path::Path;
@@ -126,6 +142,34 @@ mod special_tests {
     fn load(source: &str) -> Result<crate::Config, String> {
         load_source(Path::new("/test/special-rule.lua"), source.as_bytes())
             .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn tearing_uses_the_last_matching_explicit_live_rule() {
+        let config = load(
+            r#"
+                sweets.monitor("DP-1", { allow_tearing = true })
+                sweets.window_rule({ app_id = "game", tearing = true })
+                sweets.window_rule({ title = "Menu", tearing = false })
+                sweets.window_rule({ app_id = "game", opacity = 1 })
+            "#,
+        )
+        .expect("valid rules");
+        for (app, title, expected) in [
+            ("game", "Play", Some(true)),
+            ("game", "Menu", Some(false)),
+            ("other", "Menu", Some(false)),
+            ("other", "Play", None),
+        ] {
+            let identity =
+                ViewIdentity::xdg(Some(app.to_owned()), Some(title.to_owned()), false, false);
+            assert_eq!(
+                super::resolve_tearing(config.window_rules(), &identity),
+                expected
+            );
+        }
+        assert!(load(r#"sweets.monitor("DP-1", { allow_tearing = "true" })"#).is_err());
+        assert!(load(r#"sweets.window_rule({ app_id = "game", tearing = 1 })"#).is_err());
     }
 
     #[test]

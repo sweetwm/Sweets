@@ -183,31 +183,25 @@ impl NativeDrmDevice {
 
     pub(super) fn render(
         &mut self,
-        selected_outputs: &[smithay::output::Output],
+        targets: &[super::render::NativeRenderTarget],
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: crate::rendering::DisplayMode,
-        fullscreen_outputs: &[String],
     ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
         let (renderer, views) = self.gpu.render_context();
         let mut outcomes = Vec::with_capacity(self.outputs.len());
-        for output in self
-            .outputs
-            .iter_mut()
-            .filter(|output| selected_outputs.contains(output.output()))
-        {
+        for output in &mut self.outputs {
+            let Some(target) = targets
+                .iter()
+                .find(|target| target.output == *output.output())
+            else {
+                continue;
+            };
             output
                 .reacquire_hdr_signalling(&self.drm)
                 .map_err(|error| (output.name().to_owned(), error))?;
             let outcome = output
-                .render_with_queue_recovery(
-                    renderer,
-                    views,
-                    surfaces,
-                    cursor,
-                    mode,
-                    fullscreen_outputs.iter().any(|name| name == output.name()),
-                )
+                .render_with_queue_recovery(renderer, views, surfaces, cursor, mode, target)
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));
         }

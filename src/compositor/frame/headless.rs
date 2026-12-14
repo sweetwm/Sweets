@@ -27,7 +27,7 @@ impl State {
             })
             .map(|(output, _)| {
                 let target = self.output_frame_target(&output, now);
-                (output, target)
+                (output, target, target)
             })
             .collect::<Vec<_>>();
         if targets.is_empty() {
@@ -35,7 +35,7 @@ impl State {
         }
         let ready_outputs = targets
             .iter()
-            .map(|(output, _)| output.name())
+            .map(|(output, _, _)| output.name())
             .collect::<Vec<_>>();
         self.prepare_frame_round(now, &targets, &ready_outputs);
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
@@ -45,7 +45,7 @@ impl State {
             return Ok(());
         };
         let mut rendered = Vec::with_capacity(targets.len());
-        for (output, _) in &targets {
+        for (output, _, _) in &targets {
             match backend.render(&output.name(), &surfaces, &cursor, mode) {
                 Ok(status) => rendered.push((output, status)),
                 Err(error) => {

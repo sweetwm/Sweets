@@ -21,6 +21,7 @@ pub(crate) struct FrameClock {
     refresh_interval: Duration,
     adaptive_sync: bool,
     last_submitted: Option<Duration>,
+    synchronized_submission: Option<Duration>,
     last_presented: Option<Duration>,
     last_presentation_sequence: Option<u64>,
     callback_sequence: u64,
@@ -42,6 +43,7 @@ impl FrameClock {
             refresh_interval: refresh_interval(refresh_millihertz),
             adaptive_sync: false,
             last_submitted: None,
+            synchronized_submission: None,
             last_presented: None,
             last_presentation_sequence: None,
             callback_sequence: 0,
@@ -74,7 +76,7 @@ impl FrameClock {
     }
 
     pub(crate) fn next_presentation_time(&self, now: Duration) -> Duration {
-        let Some(reference) = self.last_presented.or(self.last_submitted) else {
+        let Some(reference) = self.last_presented.or(self.synchronized_submission) else {
             return now.saturating_add(self.refresh_interval);
         };
         if now <= reference {
@@ -98,6 +100,11 @@ impl FrameClock {
     }
 
     pub(crate) fn submitted(&mut self, at: Duration) -> u64 {
+        self.synchronized_submission = Some(at);
+        self.submitted_without_phase(at)
+    }
+
+    pub(crate) fn submitted_without_phase(&mut self, at: Duration) -> u64 {
         self.last_submitted = Some(at);
         self.advance_callback_sequence()
     }
@@ -130,6 +137,7 @@ impl FrameClock {
 
     pub(crate) fn reset_timing(&mut self) {
         self.last_submitted = None;
+        self.synchronized_submission = None;
         self.last_presented = None;
         self.last_presentation_sequence = None;
     }

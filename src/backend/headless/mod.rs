@@ -58,6 +58,7 @@ struct HeadlessOutput {
     format: Fourcc,
     hdr: Option<HdrComposition>,
     sdr_brightness: sweets_config::SdrBrightness,
+    allow_tearing: bool,
     max_render_time: Option<sweets_config::MaxRenderTime>,
     damage_tracker: OutputDamageTracker,
     scene_renderer: OutputSceneRenderer,
@@ -180,6 +181,7 @@ impl HeadlessBackend {
                 format,
                 hdr,
                 sdr_brightness: sweets_config::SdrBrightness::default(),
+                allow_tearing: false,
                 max_render_time: None,
                 scene_renderer: OutputSceneRenderer::with_background(&background, artwork.as_ref()),
                 background_override: None,
@@ -355,9 +357,12 @@ impl HeadlessBackend {
                 model: output.identity.model.as_deref(),
                 serial: output.identity.serial.as_deref(),
             };
-            output.max_render_time = sweets_config::applicable_monitor_rule(rules, &identity)
-                .and_then(sweets_config::MonitorRule::max_render_time);
-            output.sdr_brightness = sweets_config::applicable_monitor_rule(rules, &identity)
+            let rule = sweets_config::applicable_monitor_rule(rules, &identity);
+            output.allow_tearing = rule
+                .and_then(sweets_config::MonitorRule::allow_tearing)
+                .unwrap_or(false);
+            output.max_render_time = rule.and_then(sweets_config::MonitorRule::max_render_time);
+            output.sdr_brightness = rule
                 .and_then(sweets_config::MonitorRule::sdr_brightness)
                 .unwrap_or_default();
         }
@@ -408,6 +413,8 @@ impl HeadlessBackend {
                     adaptive_sync_supported: false,
                     adaptive_sync_mode: sweets_config::AdaptiveSyncMode::default(),
                     adaptive_sync: false,
+                    allow_tearing: output.allow_tearing,
+                    tearing_capability: sweets_ipc::TearingCapability::Unsupported,
                     max_render_time: output.max_render_time,
                     rgb_range: sweets_config::RgbRange::Auto,
                     gamma_size: None,

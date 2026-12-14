@@ -688,6 +688,7 @@ impl State {
         }
         if window_rules_changed {
             self.replace_opening_rules(generation, candidate.window_rules());
+            self.request_redraw();
         }
         if workspace_rules_changed || window_rules_changed {
             self.backend.log_policy_selector_resolutions(

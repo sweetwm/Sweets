@@ -232,7 +232,7 @@ impl State {
                     BatchQueryItem::Frame(output) => {
                         let now = *frame_now.get_or_insert_with(crate::frame::monotonic_now);
                         self.ipc_frame_at(output.clone(), now)
-                            .map(BatchItemData::Frame)
+                            .map(|frame| BatchItemData::Frame(Box::new(frame)))
                     }
                 };
                 BatchItemResult {
@@ -344,7 +344,7 @@ impl State {
 
     pub(super) fn ipc_window_rule(&self, window: WindowId) -> Result<WindowRuleSnapshot, IpcError> {
         let snapshot = self
-            .ipc_rule_snapshot(window.0)
+            .ipc_rule_snapshot(window.0, self.active_config.current().window_rules())
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "mapped window ID was not found"))?;
         let identity = snapshot.identity;
         let mut diagnostics = Vec::with_capacity(3);
@@ -368,6 +368,7 @@ impl State {
             diagnostics.push(RuleDiagnostic::GeometryDeferred);
         }
         Ok(WindowRuleSnapshot {
+            tearing: snapshot.tearing,
             window: WindowId(snapshot.id.number()),
             generation: snapshot.generation,
             identity: rule_identity_snapshot(&identity),
@@ -1045,6 +1046,8 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         adaptive_sync_supported: snapshot.adaptive_sync_supported,
         adaptive_sync_mode: adaptive_sync_mode(snapshot.adaptive_sync_mode),
         adaptive_sync: snapshot.adaptive_sync,
+        allow_tearing: snapshot.allow_tearing,
+        tearing_capability: snapshot.tearing_capability,
         gamma_supported: snapshot.gamma_size.is_some(),
         hdr_supported: snapshot.hdr_supported,
         hdr: snapshot.hdr,

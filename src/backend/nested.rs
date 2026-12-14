@@ -48,6 +48,7 @@ pub(crate) struct NestedBackend {
     clear_color: [f32; 4],
     global_background: sweets_config::Background,
     background_override: Option<sweets_config::Background>,
+    allow_tearing: bool,
     max_render_time: Option<sweets_config::MaxRenderTime>,
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
@@ -118,6 +119,7 @@ impl NestedBackend {
                 clear_color: background.clear_color().as_f32(),
                 global_background: background,
                 background_override: None,
+                allow_tearing: false,
                 max_render_time: None,
                 scale,
                 transform,
@@ -154,6 +156,7 @@ impl NestedBackend {
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> bool {
         // a background-only change must reach the scene before the geometry early return
+        self.allow_tearing = desired.allow_tearing;
         self.max_render_time = desired.max_render_time;
         self.background_override = desired.background.clone();
         let background_changed = self.refresh_background();
@@ -286,6 +289,8 @@ impl NestedBackend {
             adaptive_sync_supported: false,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::Disabled,
             adaptive_sync: false,
+            allow_tearing: self.allow_tearing,
+            tearing_capability: sweets_ipc::TearingCapability::Unsupported,
             max_render_time: self.max_render_time,
             rgb_range: sweets_config::RgbRange::Auto,
             gamma_size: None,

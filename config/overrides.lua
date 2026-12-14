@@ -125,6 +125,7 @@
 --     border = { width = 22 },
 --     window = { corner_radius = 6 },
 --     scrolling = { column_width = 0.333, column_widths = { 0.25, 0.333, 0.5 } },
+--     allow_tearing = true
 -- })
 -- sweets.monitor("DP-2", { position = { right_of = "DP-1", align = "center" } })
 
@@ -496,7 +497,10 @@
 -- sweets.window_rule({ app_id = "mpv", idle_inhibit = "fullscreen" })
 -- sweets.window_rule({ app_id = "steam", monitor = { { make = "DEL", serial = "HOME1" }, "DP-1", "eDP-1" } })
 -- sweets.window_rule({ app_id = "xdg-desktop-portal-gtk", floating = true, size = { 1280, 720 } })
-
+--
+-- Experimental fullscreen tearing on a compatible fixed-refresh SDR monitor.
+-- sweets.window_rule({ app_id = "example-game", tearing = true })
+--
 -- Keep Sweets bindings working while this app has focus, even when it asks
 -- to grab every key (remote desktops, VMs, some games).
 --

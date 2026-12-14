@@ -80,6 +80,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut transform = None;
     let mut enabled = None;
     let mut adaptive_sync = None;
+    let mut allow_tearing = None;
     let mut max_render_time = None;
     let mut rgb_range = None;
     let mut hdr = None;
@@ -124,6 +125,10 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
             }
             "adaptive_sync" => {
                 adaptive_sync = Some(parse_adaptive_sync(value)?);
+                Ok(())
+            }
+            "allow_tearing" => {
+                allow_tearing = Some(boolean_value(value, "monitor allow_tearing")?);
                 Ok(())
             }
             "max_render_time" => {
@@ -178,6 +183,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     .map(|rule| {
         rule.with_max_render_time(max_render_time)
             .with_adaptive_sync(adaptive_sync)
+            .with_allow_tearing(allow_tearing)
             .with_rgb_range(rgb_range)
             .with_hdr(hdr)
             .with_sdr_brightness(sdr_brightness)

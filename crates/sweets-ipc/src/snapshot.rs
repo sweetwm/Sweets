@@ -48,6 +48,8 @@ pub struct OutputSnapshot {
     pub adaptive_sync_supported: bool,
     pub adaptive_sync_mode: AdaptiveSyncMode,
     pub adaptive_sync: bool,
+    pub allow_tearing: bool,
+    pub tearing_capability: TearingCapability,
     pub gamma_supported: bool,
     /// the connector advertises HDR10 signalling; says nothing of how the panel shows it
     pub hdr_supported: bool,
@@ -111,6 +113,67 @@ pub struct FrameClockSnapshot {
     pub callbacks_sent: u64,
     pub fifo_barriers_signaled: u64,
     pub commit_timers_signaled: u64,
+    pub tearing: TearingFrameSnapshot,
+}
+
+/// Atomic async page-flip API capability. Exact frame feasibility is checked separately.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TearingCapability {
+    #[default]
+    Unknown,
+    Unsupported,
+    Supported,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PresentationMode {
+    Synchronized,
+    Asynchronous,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TearingFallback {
+    Disabled,
+    Unsupported,
+    CapabilityUnavailable,
+    AdaptiveSync,
+    Hdr,
+    Transform,
+    Transition,
+    Capture,
+    Fifo,
+    NoFullscreenWindow,
+    WindowRule,
+    ClientHint,
+    Scene,
+    HardwareCursor,
+    Format,
+    Recovery,
+    Latched,
+    TestRejected,
+    CommitRejected,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TearingFrameSnapshot {
+    pub candidate: Option<WindowId>,
+    pub rule: Option<bool>,
+    /// null when the visible surfaces disagree or contribution was not inspected
+    pub client_hint_async: Option<bool>,
+    pub fallback: Option<TearingFallback>,
+    pub requested: Option<PresentationMode>,
+    pub submitted: Option<PresentationMode>,
+    pub completed: Option<PresentationMode>,
+    pub recovery_pending: bool,
+    pub async_submissions: u64,
+    pub async_completions: u64,
+    pub synchronized_fallbacks: u64,
+    pub rejected_tests: u64,
+    pub rejected_commits: u64,
 }
 
 /// Whether a configured native render deadline can currently run.
@@ -456,6 +519,7 @@ pub struct WindowShadowSnapshot {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct WindowRuleSnapshot {
+    pub tearing: Option<bool>,
     pub window: WindowId,
     pub generation: u64,
     pub identity: RuleIdentitySnapshot,
@@ -1217,6 +1281,8 @@ mod tests {
             adaptive_sync_supported: true,
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
+            allow_tearing: false,
+            tearing_capability: Default::default(),
             gamma_supported: true,
             hdr_supported: true,
             hdr: true,
@@ -1254,6 +1320,7 @@ mod tests {
             estimated_cycles: 0,
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
+            tearing: Default::default(),
             commit_timers_signaled: 0,
         };
         let encoded = serde_json::to_string(&frame)

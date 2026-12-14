@@ -4,6 +4,9 @@ use smithay::{
     utils::{Logical, Physical, Rectangle, Scale, Size},
 };
 
+mod tearing;
+pub(crate) use tearing::{TearingCandidate, TearingIntent};
+
 use super::{SceneRenderElement, surface_tree_constant_alpha_is_opaque};
 use crate::shell::SceneElement;
 

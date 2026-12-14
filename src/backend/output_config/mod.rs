@@ -36,6 +36,8 @@ pub(crate) struct OutputHeadSnapshot {
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    pub(crate) allow_tearing: bool,
+    pub(crate) tearing_capability: sweets_ipc::TearingCapability,
     pub(crate) max_render_time: Option<sweets_config::MaxRenderTime>,
     pub(crate) adaptive_sync: bool,
     pub(crate) rgb_range: sweets_config::RgbRange,
@@ -63,6 +65,7 @@ pub(crate) struct DesiredOutputState {
     pub(crate) transform: sweets_config::MonitorTransform,
     pub(crate) adaptive_sync_supported: bool,
     pub(crate) adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    pub(crate) allow_tearing: bool,
     pub(crate) max_render_time: Option<sweets_config::MaxRenderTime>,
     pub(crate) rgb_range: sweets_config::RgbRange,
     pub(crate) hdr_supported: bool,
@@ -331,6 +334,9 @@ fn resolve_output(
         transform,
         adaptive_sync_supported: output.adaptive_sync_supported,
         adaptive_sync_mode,
+        allow_tearing: rule
+            .and_then(sweets_config::MonitorRule::allow_tearing)
+            .unwrap_or(false),
         max_render_time: rule.and_then(sweets_config::MonitorRule::max_render_time),
         rgb_range,
         hdr_supported: output.hdr_supported,

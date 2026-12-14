@@ -146,7 +146,7 @@ pub use rule::{
     RuleMatcher, RulePosition, RulePredicates, RuleResolutionError, RuleSize, SandboxIdentity,
     ViewBackend, ViewIdentity, WINDOW_RULE_AGGREGATE_BYTES, WINDOW_RULE_EXCLUDE_LIMIT,
     WINDOW_RULE_GEOMETRY_MAX, WINDOW_RULE_LIMIT, WindowAnchor, WindowGroupRule, WindowRule,
-    WindowStacking, resolve_opening_policy,
+    WindowStacking, resolve_opening_policy, resolve_tearing,
 };
 pub use scratchpad::{MAX_SCRATCHPADS, ScratchpadAction, ScratchpadConfig, ScratchpadName};
 pub use scrolling::{

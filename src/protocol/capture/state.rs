@@ -97,6 +97,33 @@ impl State {
         captures
     }
 
+    pub(crate) fn external_capture_on_output(&self, output: &str) -> bool {
+        self.capture.authorized()
+            && (self
+                .capture
+                .pending
+                .iter()
+                .any(|request| request.target.output_name == output)
+                || self
+                    .capture
+                    .modern_sessions
+                    .iter()
+                    .filter_map(|session| session.user_data().get::<sweets_ipc::CaptureSnapshot>())
+                    .chain(
+                        self.capture
+                            .wlr_stream_references
+                            .0
+                            .values()
+                            .filter_map(|stream| stream.capture.as_ref()),
+                    )
+                    .any(|capture| match &capture.target {
+                        sweets_ipc::CaptureTarget::Output(id) => id.0 == output,
+                        sweets_ipc::CaptureTarget::Window(id) => {
+                            self.shell.capture_view_on_output(id.0, output)
+                        }
+                    }))
+    }
+
     /// live window sessions only, output capture does not identify a window
     pub(crate) fn captured_view_ids(&self) -> Vec<crate::desktop::ViewId> {
         if !self.capture.authorized() {

@@ -46,6 +46,7 @@ use self::{
 };
 pub(crate) use self::{
     device::NativeDrmSource, error::NativeBackendError, render::NativeRenderStatus,
+    render::NativeRenderTarget, render::TearingObservation,
 };
 
 pub(crate) struct NativeSources {

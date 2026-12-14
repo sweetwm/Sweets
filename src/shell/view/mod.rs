@@ -248,6 +248,11 @@ impl View {
 
     /// accept metadata sent after the empty configure handshake, until the
     /// first buffer maps. Reloads and remaps continue using that same identity
+    pub(super) fn tearing_rule(&self, rules: &[sweets_config::WindowRule]) -> Option<bool> {
+        self.appearance_identity()
+            .and_then(|identity| sweets_config::resolve_tearing(rules, identity))
+    }
+
     pub(super) fn refresh_initial_appearance_identity(
         &mut self,
     ) -> Option<&sweets_config::ViewIdentity> {

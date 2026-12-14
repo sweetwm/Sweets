@@ -413,6 +413,68 @@ impl ShellState {
         self.desktop.fullscreen_output_names()
     }
 
+    pub(crate) fn fullscreen_tearing_candidate(
+        &self,
+        output: &str,
+        rules: &[sweets_config::WindowRule],
+    ) -> Option<crate::rendering::TearingCandidate> {
+        let mut views = self.views.iter().filter(|view| {
+            let id = view.id();
+            self.desktop.is_mapped(id)
+                && self.desktop.is_visible(id)
+                && self.desktop.is_fullscreen(id)
+                && self.desktop.output_name_for_view(id) == Some(output)
+                && self.window_visual_frame(id).is_some_and(|frame| {
+                    !frame.special()
+                        && frame.output_name() == output
+                        && self.desktop.output_bounds(output) == Some(frame.geometry().content())
+                })
+        });
+        let view = views.next()?;
+        if views.next().is_some() {
+            return None;
+        }
+        Some(crate::rendering::TearingCandidate {
+            window: sweets_ipc::WindowId(view.id().number()),
+            root: view.root_surface().clone(),
+            rule: view.tearing_rule(rules),
+        })
+    }
+
+    pub(crate) fn fullscreen_appearance_animating(&self, output: &str) -> bool {
+        self.views.iter().any(|view| {
+            let id = view.id();
+            self.desktop.is_fullscreen(id)
+                && self.desktop.output_name_for_view(id) == Some(output)
+                && (view.opacity_fade.is_live()
+                    || view.border_fade.is_live()
+                    || view.shadow_fade.is_live())
+        })
+    }
+
+    pub(crate) fn owns_fullscreen_window(
+        &self,
+        output: &str,
+        window: sweets_ipc::WindowId,
+    ) -> bool {
+        self.mapped_view_id(window.0).is_some_and(|id| {
+            self.desktop.is_fullscreen(id)
+                && self.desktop.is_visible(id)
+                && self.desktop.output_name_for_view(id) == Some(output)
+        })
+    }
+
+    pub(crate) fn capture_view_on_output(&self, id: u64, output: &str) -> bool {
+        self.views.iter().any(|view| {
+            view.id().number() == id
+                && self.desktop.is_mapped(view.id())
+                && (self
+                    .window_visual_frame(view.id())
+                    .is_some_and(|frame| frame.output_name() == output)
+                    || self.desktop.output_name_for_view(view.id()) == Some(output))
+        })
+    }
+
     pub(crate) fn on_demand_adaptive_sync_outputs(&self) -> Vec<String> {
         let mut outputs = Vec::new();
         for view in &self.views {

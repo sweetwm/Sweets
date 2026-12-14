@@ -47,6 +47,8 @@ pub(in crate::protocol) struct OutputFrameState {
     callbacks_sent: u64,
     fifo_barriers_signaled: u64,
     commit_timers_signaled: u64,
+    tearing: sweets_ipc::TearingFrameSnapshot,
+    awaiting_synchronized_completion: bool,
 }
 
 impl OutputFrameState {
@@ -70,6 +72,8 @@ impl OutputFrameState {
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
             commit_timers_signaled: 0,
+            tearing: sweets_ipc::TearingFrameSnapshot::default(),
+            awaiting_synchronized_completion: false,
         }
     }
 
@@ -80,6 +84,7 @@ impl OutputFrameState {
         self.clock.set_refresh(refresh_millihertz(output));
         if mode_changed || self.clock.refresh_interval() != previous {
             self.clock.reset_timing();
+            self.clear_tearing_frames();
             self.cancel_timer(&output.name());
             self.cancel_render_timer(&output.name());
             self.deadline.reset();
@@ -105,16 +110,30 @@ impl OutputFrameState {
         self.cancel_render_timer(output_name);
         self.deadline.reset();
         if !active {
+            self.clear_tearing_frames();
             self.cancel_timer(output_name);
         }
     }
 
-    fn submitted(&mut self, output_name: &str, now: Duration) -> u64 {
+    fn clear_tearing_frames(&mut self) {
+        self.tearing = sweets_ipc::TearingFrameSnapshot::default();
+        self.awaiting_synchronized_completion = false;
+    }
+
+    fn submitted(&mut self, output_name: &str, now: Duration, async_flip: bool) {
         self.cancel_timer(output_name);
         self.deadline.submitted();
         self.cancel_render_timer(output_name);
         self.submissions = self.submissions.saturating_add(1);
-        self.clock.submitted(now)
+        if async_flip && !self.awaiting_synchronized_completion {
+            self.clock.reset_timing();
+            self.awaiting_synchronized_completion = true;
+        }
+        if self.awaiting_synchronized_completion {
+            self.clock.submitted_without_phase(now);
+        } else {
+            self.clock.submitted(now);
+        }
     }
 
     fn presented(
@@ -123,12 +142,19 @@ impl OutputFrameState {
         at: Duration,
         sequence: Option<u64>,
         planes: Option<PlaneAssignment>,
-    ) {
-        if self.deadline.presented(at, self.clock.refresh_interval()) {
-            tracing::debug!(
-                output = output_name,
-                "native frame missed its predicted vblank"
-            );
+        async_flip: bool,
+    ) -> bool {
+        let signal_fifo = !async_flip && self.awaiting_synchronized_completion;
+        if !async_flip {
+            self.awaiting_synchronized_completion = false;
+            self.tearing.recovery_pending = false;
+            if self.deadline.presented(at, self.clock.refresh_interval()) {
+                tracing::debug!(
+                    output = output_name,
+                    "native frame missed its predicted vblank"
+                );
+            }
+            self.clock.presented(at, sequence);
         }
         self.presentations = self.presentations.saturating_add(1);
         if let Some(planes) = planes {
@@ -136,8 +162,14 @@ impl OutputFrameState {
             if planes.primary == PrimaryPlane::DirectScanout {
                 self.direct_scanout_frames = self.direct_scanout_frames.saturating_add(1);
             }
+            self.tearing.completed = Some(if async_flip {
+                self.tearing.async_completions = self.tearing.async_completions.saturating_add(1);
+                sweets_ipc::PresentationMode::Asynchronous
+            } else {
+                sweets_ipc::PresentationMode::Synchronized
+            });
         }
-        self.clock.presented(at, sequence);
+        signal_fifo
     }
 
     fn schedule_no_damage(&mut self, output_name: &str, now: Duration) {
@@ -225,6 +257,7 @@ impl OutputFrameState {
             callbacks_sent: self.callbacks_sent,
             fifo_barriers_signaled: self.fifo_barriers_signaled,
             commit_timers_signaled: self.commit_timers_signaled,
+            tearing: self.tearing.clone(),
         }
     }
 }
@@ -237,7 +270,11 @@ impl State {
             .map_or(now, |registered| registered.frame.target(now))
     }
 
-    pub(crate) fn output_frame_submitted(&mut self, output: &Output, now: Duration) {
+    pub(crate) fn observe_output_tearing(
+        &mut self,
+        output: &Output,
+        observation: &crate::backend::TearingObservation,
+    ) {
         let Some(registered) = self
             .outputs
             .iter_mut()
@@ -245,10 +282,65 @@ impl State {
         else {
             return;
         };
-        registered.frame.submitted(&output.name(), now);
+        use smithay::backend::drm::compositor::PresentationMode;
+        use sweets_ipc::TearingFallback;
+        let snapshot = &mut registered.frame.tearing;
+        snapshot.candidate = observation.candidate;
+        snapshot.rule = observation.rule;
+        snapshot.client_hint_async = observation.client_hint_async;
+        snapshot.fallback = observation.fallback;
+        let Some(submission) = observation.submission else {
+            return;
+        };
+        let mode = |value| match value {
+            PresentationMode::Synchronized => sweets_ipc::PresentationMode::Synchronized,
+            PresentationMode::Asynchronous => sweets_ipc::PresentationMode::Asynchronous,
+        };
+        snapshot.recovery_pending |= matches!(
+            observation.fallback,
+            Some(
+                TearingFallback::Recovery
+                    | TearingFallback::TestRejected
+                    | TearingFallback::CommitRejected
+            )
+        );
+        snapshot.requested = Some(mode(submission.requested));
+        snapshot.submitted = Some(mode(submission.accepted));
+        if submission.accepted == PresentationMode::Asynchronous {
+            snapshot.async_submissions = snapshot.async_submissions.saturating_add(1);
+        } else if submission.requested == PresentationMode::Asynchronous {
+            snapshot.synchronized_fallbacks = snapshot.synchronized_fallbacks.saturating_add(1);
+        }
+        match observation.fallback {
+            Some(TearingFallback::TestRejected) => {
+                snapshot.rejected_tests = snapshot.rejected_tests.saturating_add(1);
+            }
+            Some(TearingFallback::CommitRejected) => {
+                snapshot.rejected_commits = snapshot.rejected_commits.saturating_add(1);
+            }
+            _ => {}
+        }
+    }
+
+    pub(crate) fn output_frame_submitted(
+        &mut self,
+        output: &Output,
+        now: Duration,
+        async_flip: bool,
+    ) {
+        let Some(registered) = self
+            .outputs
+            .iter_mut()
+            .find(|registered| registered.output == *output)
+        else {
+            return;
+        };
+        registered.frame.submitted(&output.name(), now, async_flip);
         self.frame_diagnostics
             .record_cycle(FrameCycleKind::Submitted);
-        self.signal_output_fifo(output);
+        if !registered.frame.awaiting_synchronized_completion {
+            self.signal_output_fifo(output);
+        }
     }
 
     pub(crate) fn output_frame_presented(
@@ -257,6 +349,7 @@ impl State {
         at: Duration,
         sequence: Option<u64>,
         planes: Option<PlaneAssignment>,
+        async_flip: bool,
     ) {
         let name = output.name();
         let needs_next_frame =
@@ -266,11 +359,16 @@ impl State {
             .iter_mut()
             .find(|registered| registered.output == *output)
         {
-            registered.frame.presented(&name, at, sequence, planes);
+            let signal_fifo = registered
+                .frame
+                .presented(&name, at, sequence, planes, async_flip);
             if needs_next_frame {
                 registered.frame.schedule_no_damage(&name, at);
             }
             self.frame_diagnostics.record_output_presentation(&name);
+            if signal_fifo {
+                self.signal_output_fifo(output);
+            }
         }
     }
 
@@ -357,10 +455,31 @@ impl State {
             .collect()
     }
 
+    fn frame_snapshot_for_output(
+        &self,
+        output: &Output,
+        frame: &OutputFrameState,
+        now: Duration,
+    ) -> IpcFrameClockSnapshot {
+        let mut snapshot = frame.snapshot(output, now);
+        if snapshot.tearing.candidate.is_some_and(|window| {
+            !self
+                .shell
+                .owns_fullscreen_window(&snapshot.output.0, window)
+        }) {
+            snapshot.tearing.candidate = None;
+            snapshot.tearing.rule = None;
+            snapshot.tearing.client_hint_async = None;
+        }
+        snapshot
+    }
+
     pub(crate) fn frame_clock_snapshots(&self, now: Duration) -> Vec<IpcFrameClockSnapshot> {
         self.outputs
             .iter()
-            .map(|registered| registered.frame.snapshot(&registered.output, now))
+            .map(|registered| {
+                self.frame_snapshot_for_output(&registered.output, &registered.frame, now)
+            })
             .collect()
     }
 
@@ -372,7 +491,9 @@ impl State {
         self.outputs
             .iter()
             .find(|registered| registered.output.name() == output_name)
-            .map(|registered| registered.frame.snapshot(&registered.output, now))
+            .map(|registered| {
+                self.frame_snapshot_for_output(&registered.output, &registered.frame, now)
+            })
     }
 
     pub(in crate::protocol) fn record_output_fifo_barriers(&mut self, output: &Output, count: u64) {

@@ -216,7 +216,6 @@ sweets.bind("MOD+Shift+Right", "move_right", { category = "Move and resize", des
 sweets.bind("MOD+Shift+Up", "move_up", { category = "Move and resize", description = "Move window up" })
 sweets.bind("MOD+Shift+Down", "move_down", { category = "Move and resize", description = "Move window down" })
 
--- Outputs
 local monitor_position = { left = "to the left", right = "to the right", up = "above", down = "below" }
 
 for _, binding in ipairs({

@@ -175,6 +175,11 @@ impl NativeDrmDevice {
                     adaptive_sync_supported: target.adaptive_sync_supported,
                     adaptive_sync_mode: active
                         .map_or(target.adaptive_sync_mode, NativeOutput::adaptive_sync_mode),
+                    allow_tearing: active.map_or(target.allow_tearing, NativeOutput::allow_tearing),
+                    tearing_capability: active.map_or(
+                        sweets_ipc::TearingCapability::Unknown,
+                        NativeOutput::tearing_capability,
+                    ),
                     max_render_time: active
                         .map_or(target.max_render_time, NativeOutput::max_render_time),
                     adaptive_sync: active.is_some_and(NativeOutput::adaptive_sync_enabled),
