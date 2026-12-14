@@ -166,6 +166,13 @@ fn capture_fence_wait(sync: &SyncPoint) -> (CaptureFenceWait, Option<OwnedFd>) {
 }
 
 impl State {
+    pub(super) fn capture_copy_pending_on_output(&self, output: &str) -> bool {
+        self.capture_fences
+            .jobs
+            .values()
+            .any(|job| job.output == output)
+    }
+
     pub(super) fn process_pending_captures(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,

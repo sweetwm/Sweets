@@ -38,12 +38,13 @@ pub use snapshot::{
     KeyboardSnapshot, KeyboardTrackLayout, LayerAppearanceSnapshot, LayerBlurMode, LayerBlurPolicy,
     LayerGeometrySnapshot, LayerKeyboardInteractivity, LayerKind, LayerSnapshot, LockSnapshot,
     MatchedRuleSnapshot, ModeSnapshot, OpeningPolicySnapshot, OutputSnapshot, PointerSnapshot,
-    PrimaryPlane, RenderDeadlineStatus, RuleAnchor, RuleBackend, RuleDecorationPreference,
-    RuleDiagnostic, RuleGroupPolicy, RuleIdentitySnapshot, RuleLengthSnapshot, RuleLengthUnit,
-    RuleMatcherSnapshot, RuleMonitorSelectorSnapshot, RulePositionSnapshot, RulePredicatesSnapshot,
-    RuleSizeSnapshot, RuleStacking, RuleStringPredicate, ScrollFactor, ScrollMethod,
-    SpecialWorkspaceSnapshot, StringMatchSnapshot, SwitchKind, SwitchSnapshot, SwitchState,
-    TapButtonMap, Transform, WindowAppearanceSnapshot, WindowBlurMode, WindowBlurSnapshot,
+    PresentationMode, PrimaryPlane, RenderDeadlineStatus, RuleAnchor, RuleBackend,
+    RuleDecorationPreference, RuleDiagnostic, RuleGroupPolicy, RuleIdentitySnapshot,
+    RuleLengthSnapshot, RuleLengthUnit, RuleMatcherSnapshot, RuleMonitorSelectorSnapshot,
+    RulePositionSnapshot, RulePredicatesSnapshot, RuleSizeSnapshot, RuleStacking,
+    RuleStringPredicate, ScrollFactor, ScrollMethod, SpecialWorkspaceSnapshot, StringMatchSnapshot,
+    SwitchKind, SwitchSnapshot, SwitchState, TapButtonMap, TearingCapability, TearingFallback,
+    TearingFrameSnapshot, Transform, WindowAppearanceSnapshot, WindowBlurMode, WindowBlurSnapshot,
     WindowBorderSnapshot, WindowGeometrySnapshot, WindowGroupSnapshot, WindowIconBufferSnapshot,
     WindowIconPixelFormat, WindowIconPixelsSnapshot, WindowIconSnapshot, WindowKind,
     WindowOpacitySnapshot, WindowRuleSnapshot, WindowScrollingSnapshot, WindowShadowSnapshot,
@@ -56,7 +57,7 @@ pub use wire::{
 
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL_VERSION: u16 = 100;
+pub const PROTOCOL_VERSION: u16 = 101;
 
 /// maximum time an interactive window selection may own input
 pub const PICK_WINDOW_TIMEOUT_SECS: u64 = 30;
@@ -520,7 +521,7 @@ pub enum ResponseData {
     Input(Box<InputSnapshot>),
     InputActivity(InputActivitySnapshot),
     Frames(Vec<FrameClockSnapshot>),
-    Frame(FrameClockSnapshot),
+    Frame(Box<FrameClockSnapshot>),
     Config(ConfigSnapshot),
     ConfigSettings(Option<Box<ConfigSettingsSnapshot>>),
     Status(StatusSnapshot),
@@ -621,7 +622,7 @@ pub enum BatchItemData {
     Output(OutputSnapshot),
     Workspace(WorkspaceSnapshot),
     Input(Box<InputSnapshot>),
-    Frame(FrameClockSnapshot),
+    Frame(Box<FrameClockSnapshot>),
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

@@ -717,3 +717,8 @@
 -- sweets.bind("MOD+Shift+Delete", "quit", "close_windows")
 -- Tint regions red when the display redraws them.
 -- sweets.bind("MOD+Alt+D", "toggle_debug_damage")
+
+-- Outputs
+-- Experimental fullscreen tearing on a compatible fixed-refresh SDR monitor.
+-- sweets.monitor("DP-1", { allow_tearing = true })
+-- sweets.window_rule({ app_id = "example-game", tearing = true })

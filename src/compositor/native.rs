@@ -468,10 +468,18 @@ impl State {
             return;
         };
 
-        let known_time = metadata.and_then(|metadata| match metadata.time {
-            DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
-            DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
+        let async_flip = completion.submission.is_some_and(|submission| {
+            submission.accepted == smithay::backend::drm::compositor::PresentationMode::Asynchronous
         });
+        // On async completion the driver can report the previous vblank. Use
+        // dispatch time as a software estimate and leave the refresh phase alone
+        let known_time =
+            metadata
+                .filter(|_| !async_flip)
+                .and_then(|metadata| match metadata.time {
+                    DrmEventTime::Monotonic(time) if !time.is_zero() => Some(time),
+                    DrmEventTime::Monotonic(_) | DrmEventTime::Realtime(_) => None,
+                });
         let time = known_time.unwrap_or_else(crate::frame::monotonic_now);
         if let Some(frame) = &completion.frame {
             self.output_frame_presented(
@@ -479,26 +487,37 @@ impl State {
                 time,
                 metadata.map(|metadata| metadata.sequence as u64),
                 Some(frame.planes),
+                async_flip,
             );
-            self.confirm_native_recovery_presentation(&output.name(), loop_handle);
+            if !async_flip {
+                self.confirm_native_recovery_presentation(&output.name(), loop_handle);
+            }
         }
         if completion.secure {
             self.session_lock_output_presented(&output);
         }
         if let Some(mut frame) = completion.frame {
-            let refresh = output.current_mode().map_or(Refresh::Unknown, |mode| {
-                let interval = std::time::Duration::from_nanos(
-                    1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
-                );
-                if completion.adaptive_sync {
-                    Refresh::Variable(interval)
-                } else {
-                    Refresh::fixed(interval)
-                }
-            });
-            let sequence = metadata.map_or(0, |metadata| metadata.sequence as u64);
-            let mut flags = wp_presentation_feedback::Kind::Vsync
-                | wp_presentation_feedback::Kind::HwCompletion;
+            let refresh =
+                output
+                    .current_mode()
+                    .filter(|_| !async_flip)
+                    .map_or(Refresh::Unknown, |mode| {
+                        let interval = std::time::Duration::from_nanos(
+                            1_000_000_000_000_u64 / mode.refresh.max(1) as u64,
+                        );
+                        if completion.adaptive_sync {
+                            Refresh::Variable(interval)
+                        } else {
+                            Refresh::fixed(interval)
+                        }
+                    });
+            let sequence = metadata
+                .filter(|_| !async_flip)
+                .map_or(0, |metadata| metadata.sequence as u64);
+            let mut flags = wp_presentation_feedback::Kind::HwCompletion;
+            if !async_flip {
+                flags.insert(wp_presentation_feedback::Kind::Vsync);
+            }
             if known_time.is_some() {
                 flags.insert(wp_presentation_feedback::Kind::HwClock);
             }

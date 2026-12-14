@@ -116,6 +116,7 @@ fn parse_rule(
     let mut maximized = None;
     let mut fullscreen = None;
     let mut adaptive_sync = None;
+    let mut tearing = None;
     let mut stacking = None;
     let mut corner_radius = None;
     let mut on_activate = None;
@@ -243,6 +244,10 @@ fn parse_rule(
             "fullscreen" if api.accepts_opening() => {
                 opening_property = true;
                 fullscreen = Some(boolean_value(value, "window rule fullscreen")?);
+                Ok(())
+            }
+            "tearing" if matches!(api, RuleApi::Canonical) => {
+                tearing = Some(boolean_value(value, "window rule tearing")?);
                 Ok(())
             }
             "adaptive_sync" if api.accepts_opening() => {
@@ -471,9 +476,13 @@ fn parse_rule(
         }
     })?;
 
-    if matches!(api, RuleApi::Canonical) && !opening_property && !appearance_property {
+    if matches!(api, RuleApi::Canonical)
+        && !opening_property
+        && !appearance_property
+        && tearing.is_none()
+    {
         return Err(schema_error(
-            "sweets.window_rule requires at least one opening or appearance property",
+            "sweets.window_rule requires at least one opening, appearance or presentation property",
         ));
     }
     if matches!(api, RuleApi::AppearanceAdapter) && !appearance_property {
@@ -557,6 +566,7 @@ fn parse_rule(
         opening_policy,
         appearance_policy,
         popup_policy,
+        tearing,
     ))
 }
 

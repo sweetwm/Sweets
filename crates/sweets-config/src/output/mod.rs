@@ -33,6 +33,7 @@ pub struct MonitorRule {
     transform: Option<MonitorTransform>,
     enabled: Option<bool>,
     adaptive_sync: Option<AdaptiveSyncMode>,
+    allow_tearing: Option<bool>,
     max_render_time: Option<MaxRenderTime>,
     rgb_range: Option<RgbRange>,
     hdr: Option<bool>,
@@ -104,6 +105,7 @@ impl MonitorRule {
             transform,
             enabled,
             adaptive_sync: None,
+            allow_tearing: None,
             max_render_time: None,
             rgb_range: None,
             hdr: None,
@@ -128,6 +130,17 @@ impl MonitorRule {
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;
         self
+    }
+
+    /// returns this rule with explicit permission for fullscreen tearing
+    pub fn with_allow_tearing(mut self, allow: Option<bool>) -> Self {
+        self.allow_tearing = allow;
+        self
+    }
+
+    /// explicit fullscreen tearing permission
+    pub fn allow_tearing(&self) -> Option<bool> {
+        self.allow_tearing
     }
 
     /// returns this rule with a native render budget
@@ -400,6 +413,7 @@ impl OutputBuilder {
             && rule.transform.is_none()
             && rule.enabled.is_none()
             && rule.adaptive_sync.is_none()
+            && rule.allow_tearing.is_none()
             && rule.max_render_time.is_none()
             && rule.rgb_range.is_none()
             && rule.hdr.is_none()

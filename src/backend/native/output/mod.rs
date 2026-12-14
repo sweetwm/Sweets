@@ -13,7 +13,10 @@ use smithay::{
     },
     desktop::utils::OutputPresentationFeedback,
     output::{Mode as OutputMode, Output, OutputModeSource, PhysicalProperties, Scale, Subpixel},
-    reexports::drm::control::{Mode, connector, crtc},
+    reexports::drm::{
+        Device as _, DriverCapability,
+        control::{Mode, connector, crtc},
+    },
     utils::{Logical, Size},
 };
 use tracing::{info, warn};
@@ -34,12 +37,13 @@ mod colorimetry;
 mod hdr;
 mod render;
 mod rgb_range;
+mod swapchain;
 
 pub(super) use colorimetry::{hdr_supported, target_volume};
 pub(super) use rgb_range::supports_rgb_range;
 
 type ScanoutCompositor = DrmCompositor<
-    GbmAllocator<DrmDeviceFd>,
+    swapchain::SwapchainAllocator,
     GbmFramebufferExporter<DrmDeviceFd>,
     NativeFrame,
     DrmDeviceFd,
@@ -82,6 +86,7 @@ pub(crate) struct FrameCompletion {
     pub(crate) frame: Option<NativeFrame>,
     pub(crate) secure: bool,
     pub(crate) adaptive_sync: bool,
+    pub(crate) submission: Option<smithay::backend::drm::compositor::Submission>,
     pub(crate) redraw_pending: bool,
 }
 
@@ -107,6 +112,7 @@ pub(super) struct OutputRenderState {
 pub(super) struct OutputRenderResult {
     pub(super) outcome: RenderOutcome,
     pub(super) state: Option<OutputRenderState>,
+    pub(super) tearing: Option<super::render::TearingObservation>,
     pub(super) resize_failed: bool,
     pub(super) opening_failed: bool,
     pub(super) closing_failed: bool,
@@ -157,12 +163,16 @@ pub(super) struct NativeOutput {
     scale: sweets_config::MonitorScale,
     transform: sweets_config::MonitorTransform,
     adaptive_sync_mode: sweets_config::AdaptiveSyncMode,
+    allow_tearing: bool,
+    tearing_capability: sweets_ipc::TearingCapability,
+    last_tearing_fallback: Option<sweets_ipc::TearingFallback>,
     max_render_time: Option<sweets_config::MaxRenderTime>,
     rgb_range: sweets_config::RgbRange,
     logical_size: Size<i32, Logical>,
     output: Output,
     scene_renderer: OutputSceneRenderer,
     compositor: ScanoutCompositor,
+    swapchain: swapchain::SwapchainPreference,
     dmabuf_feedback: SurfaceDmabufFeedback,
     clear_color: [f32; 4],
     global_background: sweets_config::Background,
@@ -292,7 +302,7 @@ impl NativeOutput {
             OutputModeSource::Auto(output.downgrade()),
             surface,
             None,
-            allocator,
+            swapchain::SwapchainAllocator::ordinary(allocator.clone()),
             exporter,
             if hdr.is_some() {
                 hdr::SWAPCHAIN_FORMATS
@@ -327,6 +337,24 @@ impl NativeOutput {
 
         let profiler = RenderProfiler::new(&output);
         let background = desired.background.as_ref().unwrap_or(&initial.background);
+        let tearing_capability = if cfg!(target_os = "linux") && device.is_atomic() {
+            match device.get_driver_capability(DriverCapability::AtomicASyncPageFlip) {
+                Ok(0) => sweets_ipc::TearingCapability::Unsupported,
+                Ok(_) => sweets_ipc::TearingCapability::Supported,
+                Err(error) => {
+                    tracing::debug!(output = candidate.name, %error, "atomic async capability probe failed");
+                    sweets_ipc::TearingCapability::Unknown
+                }
+            }
+        } else {
+            sweets_ipc::TearingCapability::Unsupported
+        };
+        let swapchain = swapchain::SwapchainPreference::new(
+            allocator,
+            desired.allow_tearing
+                && hdr.is_none()
+                && tearing_capability == sweets_ipc::TearingCapability::Supported,
+        );
         let mut output = Self {
             name: candidate.name,
             connector: candidate.handle,
@@ -336,6 +364,9 @@ impl NativeOutput {
             scale,
             transform,
             adaptive_sync_mode: desired.adaptive_sync_mode,
+            allow_tearing: desired.allow_tearing,
+            tearing_capability,
+            last_tearing_fallback: None,
             max_render_time: desired.max_render_time,
             rgb_range: desired.rgb_range,
             logical_size: desired.logical_size().into(),
@@ -344,6 +375,7 @@ impl NativeOutput {
             // keep user artwork out until the first policy-owned scene
             scene_renderer: OutputSceneRenderer::with_background(background, None),
             compositor,
+            swapchain,
             dmabuf_feedback,
             clear_color: background.clear_color().as_f32(),
             global_background: initial.background,
@@ -379,7 +411,13 @@ impl NativeOutput {
                 &[],
                 &cursor,
                 crate::rendering::DisplayMode::Normal,
-                false,
+                &super::render::NativeRenderTarget {
+                    output: output.output.clone(),
+                    fullscreen: false,
+                    tearing: crate::rendering::TearingIntent::blocked(
+                        sweets_ipc::TearingFallback::Transition,
+                    ),
+                },
             )?;
         } else {
             output.compositor.clear().map_err(ScanoutError::Power)?;
@@ -506,6 +544,14 @@ impl NativeOutput {
         self.compositor.vrr_enabled()
     }
 
+    pub(super) fn allow_tearing(&self) -> bool {
+        self.allow_tearing
+    }
+
+    pub(super) fn tearing_capability(&self) -> sweets_ipc::TearingCapability {
+        self.tearing_capability
+    }
+
     pub(super) fn max_render_time(&self) -> Option<sweets_config::MaxRenderTime> {
         self.max_render_time
     }
@@ -531,12 +577,27 @@ impl NativeOutput {
         &mut self,
         desired: &crate::backend::output_config::DesiredOutputState,
     ) -> Result<bool, ScanoutError> {
-        let adaptive_sync_changed =
-            self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?;
+        // An unchanged on-demand policy keeps the VRR state of the rendered scene.
+        let adaptive_sync_changed = if self.adaptive_sync_mode
+            == sweets_config::AdaptiveSyncMode::OnDemand
+            && self.adaptive_sync_mode == desired.adaptive_sync_mode
+        {
+            false
+        } else {
+            self.apply_adaptive_sync(desired.initial_adaptive_sync_enabled())?
+        };
         self.adaptive_sync_mode = desired.adaptive_sync_mode;
+        let tearing_changed = self.allow_tearing != desired.allow_tearing;
+        self.allow_tearing = desired.allow_tearing;
+        if tearing_changed
+            && self.hdr.is_none()
+            && self.tearing_capability == sweets_ipc::TearingCapability::Supported
+        {
+            self.swapchain.schedule();
+        }
         let deadline_changed = self.max_render_time != desired.max_render_time;
         self.max_render_time = desired.max_render_time;
-        if deadline_changed {
+        if deadline_changed || tearing_changed {
             self.redraw_pending = self.powered;
         }
         // a background-only change must reach the scene before the geometry early return
@@ -557,10 +618,10 @@ impl NativeOutput {
                 "changed HDR reference white"
             );
         }
-        let unchanged =
+        let changed =
             adaptive_sync_changed || background_changed || brightness_changed || deadline_changed;
         if self.scale == desired.scale && self.transform == desired.transform {
-            return Ok(unchanged);
+            return Ok(changed);
         }
         self.scale = desired.scale;
         self.transform = desired.transform;
@@ -693,6 +754,7 @@ impl NativeOutput {
     }
 
     fn reset_plane_tracking(&mut self) {
+        self.last_tearing_fallback = None;
         self.last_plane_policy_inputs = None;
         self.last_primary_scanout = None;
         self.last_hardware_cursor = None;
@@ -720,6 +782,7 @@ impl NativeOutput {
         Ok(OutputRenderResult {
             outcome: RenderOutcome::QueueRetry,
             state: None,
+            tearing: None,
             resize_failed: false,
             opening_failed: false,
             closing_failed: false,

@@ -56,7 +56,7 @@ mod opening;
 mod optimized_source;
 mod primary;
 mod projection;
-pub(crate) use primary::PrimaryPlaneScene;
+pub(crate) use primary::{PrimaryPlaneScene, TearingCandidate, TearingIntent};
 mod representation;
 mod resize;
 mod rounding;

@@ -35,6 +35,7 @@ pub(in crate::protocol) fn rules_for_configuration(
             .map(|rule| {
                 rule.with_max_render_time(current.and_then(|current| current.max_render_time))
                     .with_adaptive_sync(Some(head.adaptive_sync))
+                    .with_allow_tearing(current.map(|head| head.allow_tearing))
                     .with_rgb_range(rgb_range)
                     .with_hdr(hdr)
                     .with_sdr_brightness(sdr_brightness)
@@ -136,6 +137,8 @@ mod tests {
             adaptive_sync_supported: true,
             adaptive_sync_mode: sweets_config::AdaptiveSyncMode::OnDemand,
             adaptive_sync: false,
+            allow_tearing: true,
+            tearing_capability: sweets_ipc::TearingCapability::Unsupported,
             max_render_time: sweets_config::MaxRenderTime::new(3),
             rgb_range: sweets_config::RgbRange::Full,
             gamma_size: None,
@@ -165,6 +168,7 @@ mod tests {
             rules[0].adaptive_sync(),
             Some(sweets_config::AdaptiveSyncMode::OnDemand)
         );
+        assert_eq!(rules[0].allow_tearing(), Some(true));
         assert_eq!(rules[0].rgb_range(), Some(sweets_config::RgbRange::Full));
         assert_eq!(
             rules[0]

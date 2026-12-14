@@ -67,6 +67,7 @@ impl CompositorHandler for State {
 
     fn commit(&mut self, surface: &WlSurface) {
         on_commit_buffer_handler::<Self>(surface);
+        super::super::tearing::observe_applied_commit(surface);
         self.associate_legacy_x11_commit(surface);
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);

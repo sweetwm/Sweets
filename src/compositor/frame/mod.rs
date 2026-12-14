@@ -24,7 +24,7 @@ struct OutputFrame<'a> {
 
 #[derive(Clone, Copy)]
 enum FrameOutcome {
-    Queued,
+    Queued { async_flip: bool },
     Presented { at: Duration, sequence: Option<u64> },
     NoDamage,
 }
@@ -56,7 +56,7 @@ impl State {
     fn prepare_frame_round(
         &mut self,
         now: Duration,
-        output_targets: &[(Output, Duration)],
+        output_targets: &[(Output, Duration, Duration)],
         ready_outputs: &[String],
     ) {
         self.refresh_geometry_motion_pacing();
@@ -67,9 +67,9 @@ impl State {
         self.prepare_window_relayout_frame(now, ready_outputs);
         self.prepare_border_frame(now);
         self.prepare_opacity_frame(now);
-        for (output, target) in output_targets {
+        for (output, target, commit_target) in output_targets {
             let name = output.name();
-            self.prepare_output_timing(output, *target);
+            self.prepare_output_timing(output, *commit_target);
             if !ready_outputs.contains(&name) {
                 continue;
             }
@@ -201,9 +201,10 @@ impl State {
         }
         if frame.outcome.submitted() {
             // this releases FIFO clients and can synchronously apply commits
-            self.output_frame_submitted(output, now);
+            let async_flip = matches!(frame.outcome, FrameOutcome::Queued { async_flip: true });
+            self.output_frame_submitted(output, now, async_flip);
             if let FrameOutcome::Presented { at, sequence } = frame.outcome {
-                self.output_frame_presented(output, at, sequence, None);
+                self.output_frame_presented(output, at, sequence, None, false);
             }
             // callback visibility must observe any commits applied above
             self.send_frame_callbacks(output, callback_time);

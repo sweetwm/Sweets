@@ -175,6 +175,7 @@ mod tests {
             estimated_cycles: 0,
             callbacks_sent: 0,
             fifo_barriers_signaled: 0,
+            tearing: Default::default(),
             commit_timers_signaled: 0,
         }
     }
@@ -758,7 +759,7 @@ mod tests {
     fn targeted_input_and_frame_responses_round_trip() {
         for response in [
             Response::success(16, ResponseData::Input(Box::new(input_snapshot("event7")))),
-            Response::success(17, ResponseData::Frame(frame_snapshot("DP-2"))),
+            Response::success(17, ResponseData::Frame(Box::new(frame_snapshot("DP-2")))),
         ] {
             let encoded = encode_response(&response)
                 .unwrap_or_else(|error| panic!("targeted response must serialize: {error}"));
@@ -1058,8 +1059,8 @@ mod tests {
                     },
                     BatchItemResult {
                         query: BatchQueryItem::Frame(OutputId("DP-2".to_owned())),
-                        outcome: BatchItemOutcome::Success(BatchItemData::Frame(frame_snapshot(
-                            "DP-2",
+                        outcome: BatchItemOutcome::Success(BatchItemData::Frame(Box::new(
+                            frame_snapshot("DP-2"),
                         ))),
                     },
                 ],
@@ -1229,6 +1230,8 @@ mod tests {
             adaptive_sync_supported: true,
             adaptive_sync_mode: AdaptiveSyncMode::OnDemand,
             adaptive_sync: true,
+            allow_tearing: false,
+            tearing_capability: Default::default(),
             gamma_supported: true,
             hdr_supported: true,
             hdr: true,
@@ -1374,7 +1377,7 @@ mod tests {
         let frame_items = (0..crate::MAX_BATCH_ITEMS)
             .map(|_| BatchItemResult {
                 query: BatchQueryItem::Frame(frame.output.clone()),
-                outcome: BatchItemOutcome::Success(BatchItemData::Frame(frame.clone())),
+                outcome: BatchItemOutcome::Success(BatchItemData::Frame(Box::new(frame.clone()))),
             })
             .collect();
         let frame_response = Response::success(

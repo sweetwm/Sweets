@@ -75,18 +75,34 @@ impl State {
     ) {
         for registered in &mut self.outputs {
             let name = registered.output.name();
-            let budget = snapshot
-                .iter()
-                .find(|head| head.name == name)
+            let head = snapshot.iter().find(|head| head.name == name);
+            let budget = head
                 .and_then(|head| head.max_render_time)
                 .map(|budget| Duration::from_millis(u64::from(budget.milliseconds())));
             let frame = &mut registered.frame;
+            if !native {
+                frame.tearing.fallback = Some(if head.is_some_and(|head| head.allow_tearing) {
+                    sweets_ipc::TearingFallback::Unsupported
+                } else {
+                    sweets_ipc::TearingFallback::Disabled
+                });
+            }
             if frame.deadline.budget != budget || frame.deadline.native != native {
                 frame.cancel_render_timer(&name);
                 frame.deadline.budget = budget;
                 frame.deadline.native = native;
                 tracing::debug!(output = name, requested_ms = budget.map(|value| value.as_millis()), effective_ns = frame.deadline.effective_budget(&frame.clock).map(|value| value.as_nanos()), status = ?frame.deadline_status(), "updated render deadline policy");
             }
+        }
+    }
+
+    pub(crate) fn bypass_output_render_deadline(&mut self, output: &Output) {
+        if let Some(registered) = self
+            .outputs
+            .iter_mut()
+            .find(|registered| registered.output == *output)
+        {
+            registered.frame.cancel_render_timer(&output.name());
         }
     }
 

@@ -3,14 +3,14 @@ use std::time::{Duration, Instant};
 
 use smithay::backend::{
     allocator::dmabuf::AsDmabuf,
-    drm::compositor::PrimaryPlaneElement,
+    drm::compositor::{Fallback, PresentationMode, PrimaryPlaneElement},
     renderer::{
         damage::OutputDamageTracker,
         element::{Element, Id, Kind},
         gles::GlesRenderer,
     },
 };
-use sweets_ipc::{CursorPlane, PrimaryPlane};
+use sweets_ipc::{CursorPlane, PrimaryPlane, TearingCapability, TearingFallback};
 use tracing::{debug, info};
 
 use super::{
@@ -23,6 +23,7 @@ use crate::{
         output::DisplayFrameCapture,
         planes::PlanePolicy,
         profile::{RenderProfileSample, RenderProfiler},
+        render::{NativeRenderTarget, TearingObservation},
     },
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     frame::PlaneAssignment,
@@ -40,6 +41,45 @@ impl NativeOutput {
         self.powered && !self.page_flip.is_pending() && !self.queue_recovery.is_waiting()
     }
 
+    pub(in crate::backend::native) fn tearing_gate(&self) -> Option<TearingFallback> {
+        if !self.allow_tearing {
+            Some(TearingFallback::Disabled)
+        } else if self.tearing_capability != TearingCapability::Supported {
+            Some(match self.tearing_capability {
+                TearingCapability::Unknown => TearingFallback::CapabilityUnavailable,
+                _ => TearingFallback::Unsupported,
+            })
+        } else if self.compositor.vrr_enabled() {
+            Some(TearingFallback::AdaptiveSync)
+        } else if self.hdr.is_some() {
+            Some(TearingFallback::Hdr)
+        } else if self.output.current_transform() != smithay::utils::Transform::Normal {
+            Some(TearingFallback::Transform)
+        } else if self.compositor.surface().commit_pending() {
+            Some(TearingFallback::Transition)
+        } else {
+            None
+        }
+    }
+
+    pub(in crate::backend::native) fn bypass_tearing_deadline(&self) -> bool {
+        !matches!(
+            self.last_tearing_fallback,
+            Some(
+                TearingFallback::Scene
+                    | TearingFallback::HardwareCursor
+                    | TearingFallback::Format
+                    | TearingFallback::ClientHint
+                    | TearingFallback::TestRejected
+                    | TearingFallback::CommitRejected
+                    | TearingFallback::Latched
+                    | TearingFallback::CapabilityUnavailable
+                    | TearingFallback::Recovery
+                    | TearingFallback::Transition
+            )
+        )
+    }
+
     pub(in crate::backend::native) fn render_with_queue_recovery(
         &mut self,
         renderer: &mut GlesRenderer,
@@ -47,20 +87,21 @@ impl NativeOutput {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: DisplayMode,
-        fullscreen: bool,
+        target: &NativeRenderTarget,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if self.queue_recovery.is_waiting() {
             self.redraw_pending = true;
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::QueueRetry,
                 state: None,
+                tearing: None,
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
                 animation_resources: None,
             });
         }
-        match self.render(renderer, views, surfaces, cursor, mode, fullscreen) {
+        match self.render(renderer, views, surfaces, cursor, mode, target) {
             Ok(result) => {
                 if matches!(
                     result.outcome,
@@ -84,12 +125,13 @@ impl NativeOutput {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: DisplayMode,
-        fullscreen: bool,
+        target: &NativeRenderTarget,
     ) -> Result<OutputRenderResult, ScanoutError> {
         if !self.powered {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::PoweredOff,
                 state: None,
+                tearing: None,
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
@@ -101,6 +143,7 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::Deferred,
                 state: None,
+                tearing: None,
                 resize_failed: false,
                 opening_failed: false,
                 closing_failed: false,
@@ -108,6 +151,15 @@ impl NativeOutput {
             });
         }
 
+        let swapchain_changed = self.swapchain.apply(
+            &mut self.compositor,
+            renderer.egl_context().dmabuf_render_formats(),
+            &self.name,
+            self.allow_tearing,
+        );
+        if swapchain_changed {
+            self.reset_plane_tracking();
+        }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
         let output_name = self.output.name();
         let mut elements = self.scene_renderer.scene_elements(
@@ -147,7 +199,7 @@ impl NativeOutput {
         let policy = PlanePolicy::for_output(
             self.output.current_transform(),
             scene,
-            fullscreen,
+            target.fullscreen,
             mode,
             self.render_config,
         )
@@ -185,6 +237,39 @@ impl NativeOutput {
         };
         let primary_scanout = direct_primary.is_some();
         let hardware_cursor = frame.cursor_element.is_some();
+        let (client_hint_async, mut fallback) = target.tearing.inspect(
+            &elements,
+            self.scale.as_f64(),
+            (i32::from(width), i32::from(height)).into(),
+        );
+        fallback = self.tearing_gate().or(fallback);
+        if fallback.is_none()
+            && ((swapchain_changed && !primary_scanout)
+                || mode != DisplayMode::Normal
+                || resize_failed
+                || opening_failed
+                || closing_failed)
+        {
+            fallback = Some(TearingFallback::Transition);
+        }
+        if fallback.is_none() && hardware_cursor {
+            fallback = Some(TearingFallback::HardwareCursor);
+        }
+        let mut tearing = TearingObservation {
+            candidate: target
+                .tearing
+                .candidate
+                .as_ref()
+                .map(|candidate| candidate.window),
+            rule: target
+                .tearing
+                .candidate
+                .as_ref()
+                .and_then(|candidate| candidate.rule),
+            client_hint_async,
+            fallback,
+            submission: None,
+        };
         let software_cursor = !hardware_cursor
             && elements
                 .iter()
@@ -192,7 +277,10 @@ impl NativeOutput {
         let display_frame_capture = match &frame.primary_element {
             // an HDR swapchain holds PQ values, which an SDR capture copy cannot use
             PrimaryPlaneElement::Swapchain(primary)
-                if self.hdr.is_none() && mode == DisplayMode::Normal && !software_cursor =>
+                if self.hdr.is_none()
+                    && mode == DisplayMode::Normal
+                    && !software_cursor
+                    && tearing.fallback.is_some() =>
             {
                 primary
                     .buffer()
@@ -243,6 +331,9 @@ impl NativeOutput {
             optimized_blur,
         };
         if frame.is_empty {
+            if tearing.fallback.is_some() {
+                self.observe_tearing_fallback(tearing.fallback);
+            }
             self.profiler.record(profile_sample);
             self.display_frame_capture = display_frame_capture;
             self.log_plane_transition(primary_scanout, hardware_cursor);
@@ -253,6 +344,7 @@ impl NativeOutput {
             return Ok(OutputRenderResult {
                 outcome: RenderOutcome::NoDamage,
                 state: Some(state),
+                tearing: Some(tearing),
                 resize_failed,
                 opening_failed,
                 closing_failed,
@@ -262,24 +354,39 @@ impl NativeOutput {
         drop(frame);
 
         if let Some(feedback) = feedback {
-            self.compositor
-                .queue_frame(NativeFrame {
-                    presentation_feedback: feedback,
-                    planes: PlaneAssignment {
-                        primary: if primary_scanout {
-                            PrimaryPlane::DirectScanout
-                        } else {
-                            PrimaryPlane::Composited
-                        },
-                        cursor: if hardware_cursor {
-                            Some(CursorPlane::Hardware)
-                        } else {
-                            software_cursor.then_some(CursorPlane::Software)
+            let requested = if tearing.fallback.is_none() {
+                PresentationMode::Asynchronous
+            } else {
+                PresentationMode::Synchronized
+            };
+            let submission = self
+                .compositor
+                .queue_frame_with_mode(
+                    NativeFrame {
+                        presentation_feedback: feedback,
+                        planes: PlaneAssignment {
+                            primary: if primary_scanout {
+                                PrimaryPlane::DirectScanout
+                            } else {
+                                PrimaryPlane::Composited
+                            },
+                            cursor: if hardware_cursor {
+                                Some(CursorPlane::Hardware)
+                            } else {
+                                software_cursor.then_some(CursorPlane::Software)
+                            },
                         },
                     },
-                })
+                    requested,
+                )
                 .map_err(|source| ScanoutError::Queue(Box::new(source)))?;
+            tearing.submission = Some(submission);
+            tearing.fallback = submission
+                .fallback
+                .map(fallback_reason)
+                .or(tearing.fallback);
         }
+        self.observe_tearing_fallback(tearing.fallback);
         self.page_flip.queue(mode == DisplayMode::Secure);
         self.profiler.record(profile_sample);
         self.display_frame_capture = display_frame_capture;
@@ -291,6 +398,7 @@ impl NativeOutput {
         Ok(OutputRenderResult {
             outcome: RenderOutcome::Queued,
             state: Some(state),
+            tearing: Some(tearing),
             resize_failed,
             opening_failed,
             closing_failed,
@@ -363,20 +471,34 @@ impl NativeOutput {
                 frame: None,
                 secure: false,
                 adaptive_sync: self.compositor.vrr_enabled(),
+                submission: None,
                 redraw_pending: false,
             });
         }
-        let frame = self
+        let completion = self
             .compositor
-            .frame_submitted()
+            .frame_submitted_with_mode()
             .map_err(|source| ScanoutError::FrameSubmitted(Box::new(source)))?;
+        let (frame, submission) = completion.unzip();
         let secure = self.page_flip.complete(frame.is_some());
         Ok(FrameCompletion {
             frame,
             secure,
             adaptive_sync: self.compositor.vrr_enabled(),
+            submission,
             redraw_pending: std::mem::take(&mut self.redraw_pending),
         })
+    }
+
+    fn observe_tearing_fallback(&mut self, fallback: Option<TearingFallback>) {
+        if self.last_tearing_fallback != fallback {
+            debug!(
+                output = self.name,
+                ?fallback,
+                "fullscreen tearing eligibility changed"
+            );
+            self.last_tearing_fallback = fallback;
+        }
     }
 
     fn log_plane_transition(&mut self, primary_scanout: bool, hardware_cursor: bool) {
@@ -522,4 +644,17 @@ where
             (damage.len(), pixels)
         })
         .unwrap_or_default()
+}
+
+fn fallback_reason(fallback: Fallback) -> TearingFallback {
+    match fallback {
+        Fallback::Unsupported => TearingFallback::Unsupported,
+        Fallback::CapabilityUnavailable => TearingFallback::CapabilityUnavailable,
+        Fallback::Format => TearingFallback::Format,
+        Fallback::Transition => TearingFallback::Transition,
+        Fallback::Recovery => TearingFallback::Recovery,
+        Fallback::Latched => TearingFallback::Latched,
+        Fallback::TestRejected => TearingFallback::TestRejected,
+        Fallback::CommitRejected => TearingFallback::CommitRejected,
+    }
 }

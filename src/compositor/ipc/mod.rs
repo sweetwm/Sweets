@@ -330,7 +330,9 @@ impl State {
             RequestKind::Frames => Ok(ResponseData::Frames(
                 self.frame_clock_snapshots(crate::frame::monotonic_now()),
             )),
-            RequestKind::Frame(output) => self.ipc_frame(output).map(ResponseData::Frame),
+            RequestKind::Frame(output) => self
+                .ipc_frame(output)
+                .map(|frame| ResponseData::Frame(Box::new(frame))),
             RequestKind::Config => Ok(ResponseData::Config(
                 self.active_config
                     .ipc_snapshot(self.config_watcher.ipc_snapshot()),

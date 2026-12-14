@@ -16,6 +16,7 @@ use crate::desktop::{OpeningGroup, WorkspaceFloatingDefaults, WorkspaceId};
 
 #[derive(Clone, Debug)]
 pub(crate) struct OpeningRuleSnapshot {
+    pub(crate) tearing: Option<bool>,
     pub(crate) id: crate::desktop::ViewId,
     pub(crate) generation: u64,
     pub(crate) identity: ViewIdentity,
@@ -249,13 +250,18 @@ impl ShellState {
         self.opening_rules.replace(generation, rules);
     }
 
-    pub(crate) fn opening_rule_snapshot(&self, number: u64) -> Option<OpeningRuleSnapshot> {
+    pub(crate) fn opening_rule_snapshot(
+        &self,
+        number: u64,
+        current_rules: &[WindowRule],
+    ) -> Option<OpeningRuleSnapshot> {
         let view = self
             .views
             .iter()
             .find(|view| view.id().number() == number && self.desktop.is_mapped(view.id()))?;
         let decision = view.opening_decision()?;
         Some(OpeningRuleSnapshot {
+            tearing: view.tearing_rule(current_rules),
             id: view.id(),
             generation: decision.generation(),
             identity: decision.identity().clone(),

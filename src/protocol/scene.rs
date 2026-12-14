@@ -36,6 +36,41 @@ impl State {
         self.shell.special_workspaces()
     }
 
+    pub(crate) fn fullscreen_tearing_candidate(
+        &self,
+        output: &str,
+        rules: &[sweets_config::WindowRule],
+    ) -> Option<crate::rendering::TearingCandidate> {
+        self.shell.fullscreen_tearing_candidate(output, rules)
+    }
+
+    pub(crate) fn fullscreen_tearing_fifo(
+        &self,
+        output: &smithay::output::Output,
+        candidate: &crate::rendering::TearingCandidate,
+    ) -> bool {
+        use smithay::{
+            desktop::utils::with_surfaces_surface_tree, wayland::fifo::FifoBarrierCachedState,
+        };
+        let mut fifo = self.has_fifo_barrier_for_output(output);
+        with_surfaces_surface_tree(&candidate.root, |_, states| {
+            fifo |= states.cached_state.has::<FifoBarrierCachedState>()
+                && states
+                    .cached_state
+                    .get::<FifoBarrierCachedState>()
+                    .current()
+                    .barrier
+                    .is_some();
+        });
+        fifo
+    }
+
+    pub(crate) fn fullscreen_tearing_transition(&self, output: &str) -> bool {
+        self.shell.presentation_transaction_is_active()
+            || self.presentation_swap_is_incomplete()
+            || self.shell.fullscreen_appearance_animating(output)
+    }
+
     pub(crate) fn primary_scanout_candidate_outputs(&self) -> Vec<String> {
         if self.is_session_locked()
             || self.overview_presented()
