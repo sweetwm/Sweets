@@ -1852,7 +1852,7 @@ checksum = "8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90"
 [[package]]
 name = "smithay"
 version = "0.7.0"
-source = "git+https://github.com/naurissteins/smithay.git?rev=53d55da72ae5a55aff31c7994e35524f8279611a#53d55da72ae5a55aff31c7994e35524f8279611a"
+source = "git+https://github.com/naurissteins/smithay.git?rev=b680cd60f5c64526c3d3bc1f06d56d5a4d1c4178#b680cd60f5c64526c3d3bc1f06d56d5a4d1c4178"
 dependencies = [
  "aliasable",
  "appendlist",
