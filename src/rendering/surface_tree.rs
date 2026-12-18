@@ -32,9 +32,25 @@ pub(super) struct SnapshotSurfaceTree {
 }
 
 #[derive(Clone, Copy)]
-struct TreeLocation {
-    physical: Point<f64, Physical>,
-    logical: Point<i32, Logical>,
+pub(super) struct TreeLocation {
+    pub(super) physical: Point<f64, Physical>,
+    pub(super) logical: Point<i32, Logical>,
+}
+
+impl TreeLocation {
+    pub(super) fn new(logical: Point<i32, Logical>, scale: Scale<f64>) -> Self {
+        Self {
+            physical: logical.to_f64().to_physical(scale),
+            logical,
+        }
+    }
+
+    pub(super) fn offset(self, offset: Point<i32, Logical>, scale: Scale<f64>) -> Self {
+        Self {
+            physical: self.physical + offset.to_f64().to_physical(scale),
+            logical: self.logical + offset,
+        }
+    }
 }
 
 pub(super) fn render(
@@ -84,13 +100,9 @@ fn render_internal(
     target: ColorTarget,
     retain_buffers: bool,
 ) -> SnapshotSurfaceTree {
-    let logical = scene.location - output_geometry.loc;
-    // Keep the root's fractional phase until Smithay rounds the surface endpoints.
-    let initial = TreeLocation {
-        physical: logical.to_f64().to_physical(output_scale),
-        logical,
-    };
     let scale = Scale::from(output_scale);
+    // Keep the root's fractional phase until Smithay rounds the surface endpoints.
+    let initial = TreeLocation::new(scene.location - output_geometry.loc, scale);
     let mut nodes = Vec::new();
     let mut buffers = Vec::new();
     with_surface_tree_downward(
@@ -106,10 +118,7 @@ fn render_internal(
             let Some(view) = guard.view() else {
                 return TraversalAction::SkipChildren;
             };
-            let mut next = *location;
-            next.physical += view.offset.to_f64().to_physical(scale);
-            next.logical += view.offset;
-            TraversalAction::DoChildren(next)
+            TraversalAction::DoChildren(location.offset(view.offset, scale))
         },
         |surface, states, location| {
             let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
@@ -124,9 +133,7 @@ fn render_internal(
             if retain_buffers && let Some(buffer) = guard.buffer().cloned() {
                 buffers.push(buffer);
             }
-            let mut location = *location;
-            location.physical += view.offset.to_f64().to_physical(scale);
-            location.logical += view.offset;
+            let location = location.offset(view.offset, scale);
             drop(guard);
             let snapshot_alpha = scene.snapshot_opacity.map(|opacity| {
                 let mut modifier = states.cached_state.get::<AlphaModifierSurfaceCachedState>();

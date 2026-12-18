@@ -1,8 +1,12 @@
 use std::cell::Cell;
 
 use smithay::{
-    backend::renderer::{gles::GlesRenderer, utils::RendererSurfaceStateUserData},
-    utils::{Physical, Rectangle},
+    backend::renderer::{
+        element::{Element, Kind, surface::WaylandSurfaceRenderElement},
+        gles::GlesRenderer,
+        utils::RendererSurfaceStateUserData,
+    },
+    utils::{Physical, Rectangle, Scale},
     wayland::compositor::{TraversalAction, with_surface_tree_downward},
 };
 
@@ -43,7 +47,7 @@ impl OutputSceneRenderer {
             matches!(element,
             SceneElement::Wallpaper(fill) if fill.output_name == output.name)
         });
-        let strength = match optimized_demand(scene, output) {
+        let strength = match optimized_demand(renderer, scene, output) {
             OptimizedDemand::Visible(strength) => Some(strength),
             _ if wallpaper => None,
             OptimizedDemand::None | OptimizedDemand::Occluded if !owns_cache => return None,
@@ -132,7 +136,22 @@ impl OutputSceneRenderer {
     }
 }
 
-fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> OptimizedDemand {
+fn optimized_demand(
+    renderer: &mut GlesRenderer,
+    scene: &[SceneElement],
+    output: SceneOutput<'_>,
+) -> OptimizedDemand {
+    if !scene.iter().any(|element| match element {
+        SceneElement::Surface(surface) => surface
+            .protocol_blur
+            .is_some_and(|blur| blur.mode == sweets_config::BlurMode::Optimized),
+        SceneElement::Blur(blur) => blur.mode == sweets_config::BlurMode::Optimized,
+        SceneElement::Resize(_) | SceneElement::OpenFade(_) | SceneElement::CloseFade(_) => true,
+        _ => false,
+    }) {
+        return OptimizedDemand::None;
+    }
+
     // scene and Smithay render elements are front-to-back. Keep this pass
     // conservative: an uncertain cover merely misses an optimization and can
     // never suppress pixels that Smithay would have drawn
@@ -144,7 +163,8 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
         }
         match element {
             SceneElement::Surface(surface) => {
-                let (surface_demand, strength) = surface_demand(surface, output, &mut opaque);
+                let (surface_demand, strength) =
+                    surface_demand(renderer, surface, output, &mut opaque);
                 saw_demand |= surface_demand;
                 if let Some(strength) = strength {
                     return OptimizedDemand::Visible(strength);
@@ -205,15 +225,25 @@ fn optimized_demand(scene: &[SceneElement], output: SceneOutput<'_>) -> Optimize
 }
 
 fn surface_demand(
+    renderer: &mut GlesRenderer,
     scene: &SceneSurface,
     output: SceneOutput<'_>,
     opaque: &mut Vec<Rectangle<i32, Physical>>,
 ) -> (bool, Option<sweets_config::BlurStrength>) {
     let saw_demand = Cell::new(false);
     let visible = Cell::new(None);
+    let scale = Scale::from(output.scale);
+    let local_clip = scene
+        .clip
+        .unwrap_or(output.geometry)
+        .intersection(output.geometry);
+    let Some(local_clip) = local_clip else {
+        return (false, None);
+    };
+    let local_clip = physical_rect_from_rounded_edges(local_clip, output.geometry, output.scale);
     with_surface_tree_downward(
         &scene.surface,
-        scene.location,
+        surface_tree::TreeLocation::new(scene.location - output.geometry.loc, scale),
         |_, states, location| {
             let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
                 return TraversalAction::SkipChildren;
@@ -224,9 +254,9 @@ fn surface_demand(
             let Some(view) = guard.view() else {
                 return TraversalAction::SkipChildren;
             };
-            TraversalAction::DoChildren(*location + view.offset)
+            TraversalAction::DoChildren(location.offset(view.offset, scale))
         },
-        |_, states, location| {
+        |surface, states, location| {
             let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
                 return;
             };
@@ -236,41 +266,44 @@ fn surface_demand(
             let Some(view) = guard.view() else {
                 return;
             };
-            let origin = *location + view.offset;
-            if scene.opacity >= 1.0
+            let location = location.offset(view.offset, scale);
+            let remaining = OPAQUE_CULL_RECT_LIMIT - opaque.len();
+            let can_cover = scene.opacity >= 1.0
                 && scene.rounding.is_none()
                 && surface_constant_alpha_is_opaque(states)
-                && opaque.len() < OPAQUE_CULL_RECT_LIMIT
-                && let Some(regions) = guard.opaque_regions()
+                && guard
+                    .opaque_regions()
+                    .is_some_and(|regions| (1..=remaining).contains(&regions.len()));
+            drop(guard);
+            if can_cover
+                && let Ok(Some(element)) = WaylandSurfaceRenderElement::from_surface(
+                    renderer,
+                    surface,
+                    states,
+                    location.physical,
+                    scene.opacity,
+                    Kind::Unspecified,
+                )
             {
-                for region in regions {
-                    if opaque.len() == OPAQUE_CULL_RECT_LIMIT {
-                        break;
-                    }
-                    let mut region = *region;
-                    region.loc += origin;
-                    let Some(region) = scene
-                        .clip
-                        .map_or(Some(region), |clip| region.intersection(clip))
-                        .and_then(|region| region.intersection(output.geometry))
-                    else {
-                        continue;
-                    };
-                    let region =
-                        physical_rect_from_rounded_edges(region, output.geometry, output.scale);
-                    if !region.is_empty() {
-                        opaque.push(region);
-                    }
+                let geometry = element.geometry(scale);
+                if let Some(clip) = geometry.intersection(local_clip) {
+                    opaque.extend(element.opaque_regions(scale).into_iter().filter_map(
+                        |mut region| {
+                            region.loc += geometry.loc;
+                            region.intersection(clip).filter(|part| !part.is_empty())
+                        },
+                    ));
                 }
             }
-            drop(guard);
             let Some(config) = scene.protocol_blur else {
                 return;
             };
             if config.mode != sweets_config::BlurMode::Optimized {
                 return;
             }
-            let Some(effect) = scene.protocol_blur_at(states, origin, view.dst) else {
+            let Some(effect) =
+                scene.protocol_blur_at(states, location.logical + output.geometry.loc, view.dst)
+            else {
                 return;
             };
             saw_demand.set(true);
