@@ -30,6 +30,7 @@ uniform float color_enabled;
 uniform sampler2D alpha_mask;
 uniform float alpha_mask_enabled;
 uniform vec2 alpha_mask_size;
+uniform vec3 alpha_mask_mapping;
 uniform float blur_ignore_alpha;
 
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
@@ -51,7 +52,12 @@ void main() {
 
     vec4 color = texture2D(tex, v_coords);
     if (alpha_mask_enabled == 1.0) {
-        float owner_alpha = texture2D(alpha_mask, point / alpha_mask_size).a;
+        vec2 mask_point = point * alpha_mask_mapping.z + alpha_mask_mapping.xy;
+        if (any(lessThan(mask_point, vec2(0.0))) || any(greaterThanEqual(mask_point, alpha_mask_size))) {
+            gl_FragColor = vec4(0.0);
+            return;
+        }
+        float owner_alpha = texture2D(alpha_mask, mask_point / alpha_mask_size).a;
         if (owner_alpha <= blur_ignore_alpha) {
             gl_FragColor = vec4(0.0);
             return;

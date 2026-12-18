@@ -10,6 +10,7 @@ mod shaders;
 use smithay::backend::renderer::{element::render_elements, gles::GlesRenderer};
 
 pub(crate) use alpha_mask::AlphaMaskCache;
+pub(super) use alpha_mask::RetainedAlphaMask;
 pub(crate) use optimized::{
     OptimizedBlurCache, OptimizedBlurStats, PreparedBackdrop, PreparedOptimizedBlur,
 };
@@ -23,7 +24,7 @@ render_elements! {
 
 use smithay::utils::{Logical, Rectangle};
 
-use crate::shell::SceneBlur;
+use crate::shell::{SceneBlur, SceneBlurAlphaSource};
 
 impl BlurRenderElement {
     pub(super) fn behind_border(mut self, alpha: f32) -> Self {
@@ -62,6 +63,7 @@ pub(super) fn render_element(
     output_scale: f64,
     optimized: Option<&PreparedOptimizedBlur>,
     alpha_masks: Option<&mut AlphaMaskCache>,
+    retained: Option<&RetainedAlphaMask>,
 ) -> Option<BlurRenderElement> {
     let parameters = parameters::BlurParameters::for_strength(blur.strength);
     let geometry = geometry::BlurGeometry::for_render(
@@ -71,15 +73,20 @@ pub(super) fn render_element(
         parameters.expanded_radius,
     )?;
     let shaders = shaders::get(renderer)?;
-    let alpha_mask = if blur.alpha_mask.is_some() {
-        match alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale) {
-            alpha_mask::AlphaMaskOutcome::Masked(mask) => Some(mask),
-            // a mask with no content must not erase the effect it qualifies.
-            alpha_mask::AlphaMaskOutcome::Unmasked => None,
-            alpha_mask::AlphaMaskOutcome::Failed => return None,
+    let alpha_mask = match blur.alpha_mask.as_ref() {
+        Some(mask) if matches!(mask.source, SceneBlurAlphaSource::Close { .. }) => retained
+            .and_then(|retained| {
+                retained.for_close(renderer, mask, &geometry, output_geometry, output_scale)
+            }),
+        Some(_) => {
+            match alpha_masks?.prepare(renderer, blur, &geometry, output_geometry, output_scale) {
+                alpha_mask::AlphaMaskOutcome::Masked(mask) => Some(mask),
+                // a mask with no content must not erase the effect it qualifies.
+                alpha_mask::AlphaMaskOutcome::Unmasked => None,
+                alpha_mask::AlphaMaskOutcome::Failed => return None,
+            }
         }
-    } else {
-        None
+        None => None,
     };
     Some(match blur.mode {
         sweets_config::BlurMode::Scene => {

@@ -208,27 +208,8 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
                     "foreground_border_alpha",
                     self.geometry.foreground_border_alpha,
                 ),
-                Uniform::new("alpha_mask", 1_i32),
-                Uniform::new(
-                    "alpha_mask_enabled",
-                    if self.alpha_mask.is_some() {
-                        1.0_f32
-                    } else {
-                        0.0_f32
-                    },
-                ),
-                Uniform::new(
-                    "alpha_mask_size",
-                    self.alpha_mask.as_ref().map_or((1.0_f32, 1.0_f32), |mask| {
-                        let size = mask.texture.size();
-                        (size.w as f32, size.h as f32)
-                    }),
-                ),
-                Uniform::new(
-                    "blur_ignore_alpha",
-                    self.alpha_mask.as_ref().map_or(0.0, |mask| mask.threshold),
-                ),
             ]);
+            uniforms.extend(PreparedAlphaMask::uniforms(self.alpha_mask.as_ref()));
             uniforms.extend(finish_uniforms(self.finish));
             frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
             if let Err(error) = bind_texture(frame, self.alpha_mask.as_ref()) {

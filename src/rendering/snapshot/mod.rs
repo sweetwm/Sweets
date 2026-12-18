@@ -36,6 +36,7 @@ pub(super) use space::SnapshotOutputSpace;
 
 use super::{
     SceneRenderElement,
+    blur::RetainedAlphaMask,
     rounding::{
         RoundedBorderRenderElement, RoundedColorRenderElement, RoundedTextureRenderElement,
         TextureRoundingMapping, fitted_radius, shaders, shadow_shader, will_clip,
@@ -95,6 +96,7 @@ pub(super) struct SnapshotContentReplacement {
 #[derive(Default)]
 struct CachedSnapshot {
     elements: Vec<CachedRenderElement>,
+    layer_alpha_mask: Option<RetainedAlphaMask>,
     content: Option<Rectangle<i32, Physical>>,
     resize_source: Option<Vec<CachedRenderElement>>,
     resize_source_content: Option<Rectangle<i32, Physical>>,
@@ -175,6 +177,14 @@ enum CachedRenderElement {
 }
 
 impl ViewImageCache {
+    pub(super) fn layer_alpha_mask(&self, image: ImageId) -> Option<RetainedAlphaMask> {
+        self.snapshots
+            .borrow()
+            .get(&image)?
+            .layer_alpha_mask
+            .clone()
+    }
+
     pub(crate) fn new(profile: bool) -> Self {
         Self {
             snapshots: RefCell::new(HashMap::new()),
@@ -503,6 +513,7 @@ impl ViewImageCache {
             image,
             CachedSnapshot {
                 elements,
+                layer_alpha_mask: None,
                 // a replacement texture is exactly the rectangle it is drawn
                 // into, so this is also its own extent; recording it keeps the
                 // crop anchored the same way whatever produced the image
@@ -618,6 +629,16 @@ impl SnapshotRefresh {
             .push(CachedRenderElement::Blur(Box::new(CachedBlur::new(
                 effect, optimized,
             ))));
+    }
+
+    pub(super) fn cache_layer_alpha_mask(&mut self, image: ImageId, mask: RetainedAlphaMask) {
+        if let Some(entry) = self
+            .entries
+            .get_mut(&image)
+            .filter(|entry| entry.has_content)
+        {
+            entry.layer_alpha_mask = Some(mask);
+        }
     }
 
     pub(super) fn cache_surface<'a>(

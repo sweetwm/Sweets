@@ -19,8 +19,8 @@ use crate::{
     capture::ScenePurpose,
     layout::LayoutRect,
     shell::{
-        PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneElement,
-        SceneProtocolBlur, SceneSurface, SceneViewImage,
+        PointerTarget, PopupConstraint, SceneBlur, SceneBlurAlphaMask, SceneBlurAlphaSource,
+        SceneElement, SceneProtocolBlur, SceneSurface, SceneViewImage,
         appearance::effect::{backdrop_blur_alpha, popup_blur_element},
         popup::effective_geometry,
     },
@@ -203,8 +203,12 @@ impl LayerScene {
                 if let Some(mut blur) = layer_blur_element(&mut self.records[index], global_blur) {
                     if let Some(sample) = sample {
                         blur.geometry.loc += Point::from(sample.offset);
-                        if let Some(mask) = blur.alpha_mask.as_mut() {
-                            mask.location += Point::from(sample.offset);
+                        if let Some(SceneBlurAlphaMask {
+                            source: SceneBlurAlphaSource::Live { location, .. },
+                            ..
+                        }) = blur.alpha_mask.as_mut()
+                        {
+                            *location += Point::from(sample.offset);
                         }
                     }
                     if let Some(sample) = sample {
@@ -578,8 +582,11 @@ fn layer_blur_element(
     let alpha_mask = parameters.blur_ignore_alpha.and_then(|threshold| {
         let arranged = layer_map_for_output(output).layer_geometry(&record.surface)?;
         Some(SceneBlurAlphaMask {
-            surface: record.surface.wl_surface().clone(),
-            location: layer_root_location(output, &record.surface, arranged),
+            image: crate::shell::ImageId::Layer(record.id()),
+            source: SceneBlurAlphaSource::Live {
+                surface: record.surface.wl_surface().clone(),
+                location: layer_root_location(output, &record.surface, arranged),
+            },
             threshold,
         })
     });

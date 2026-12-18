@@ -112,6 +112,7 @@ fn compile(
             UniformName::new("alpha_mask", UniformType::_1i),
             UniformName::new("alpha_mask_enabled", UniformType::_1f),
             UniformName::new("alpha_mask_size", UniformType::_2f),
+            UniformName::new("alpha_mask_mapping", UniformType::_3f),
             UniformName::new("blur_ignore_alpha", UniformType::_1f),
         ],
     )?;

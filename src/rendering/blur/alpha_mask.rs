@@ -2,27 +2,85 @@ use smithay::{
     backend::{
         allocator::Fourcc,
         renderer::{
-            Bind, Color32F, ContextId, Offscreen, Renderer,
+            Bind, Color32F, ContextId, Offscreen, Renderer, Texture,
             damage::OutputDamageTracker,
             element::{
                 Element, Id, RenderElement,
                 utils::{Relocate, RelocateRenderElement},
             },
-            gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, ffi},
+            gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, Uniform, ffi},
             utils::CommitCounter,
         },
     },
-    utils::{Buffer, IsAlive, Logical, Physical, Rectangle, Scale, Size, Transform},
+    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
 };
 
-use crate::shell::SceneBlur;
+use crate::shell::{SceneBlur, SceneBlurAlphaMask, SceneBlurAlphaSource};
 
 use super::{geometry::BlurGeometry, resources::configure_clamp};
 
 #[derive(Clone, Debug)]
 pub(super) struct PreparedAlphaMask {
-    pub(super) texture: GlesTexture,
-    pub(super) threshold: f32,
+    texture: GlesTexture,
+    threshold: f32,
+    mapping: (f32, f32, f32),
+}
+
+#[derive(Clone)]
+pub(in crate::rendering) struct RetainedAlphaMask {
+    texture: GlesTexture,
+    context: ContextId<GlesTexture>,
+    origin: Point<f64, Logical>,
+    scale: f64,
+}
+
+impl RetainedAlphaMask {
+    pub(super) fn for_close(
+        &self,
+        renderer: &GlesRenderer,
+        mask: &SceneBlurAlphaMask,
+        geometry: &BlurGeometry,
+        output: Rectangle<i32, Logical>,
+        scale: f64,
+    ) -> Option<PreparedAlphaMask> {
+        let SceneBlurAlphaSource::Close { from, to } = mask.source else {
+            return None;
+        };
+        if self.context != renderer.context_id() {
+            return None;
+        }
+        let origin = |outer: crate::layout::LayoutRect| {
+            ((Point::<i32, Logical>::from(outer.location) - output.loc).to_f64())
+                .to_physical(scale)
+                .to_i32_round()
+        };
+        // use the frozen layer's physical translation, independent of the current capture clip
+        let offset = origin(to) - origin(from);
+        let global =
+            (geometry.capture.loc - offset).to_f64().to_logical(scale) + output.loc.to_f64();
+        let shift = (global - self.origin).to_physical(self.scale);
+        Some(PreparedAlphaMask {
+            texture: self.texture.clone(),
+            threshold: mask.threshold.value(),
+            mapping: (shift.x as f32, shift.y as f32, (self.scale / scale) as f32),
+        })
+    }
+}
+
+impl PreparedAlphaMask {
+    pub(super) fn uniforms(mask: Option<&Self>) -> [Uniform<'static>; 5] {
+        let (size, threshold, mapping) = mask.map_or(((1.0, 1.0), 0.0, (0.0, 0.0, 1.0)), |mask| {
+            let size = mask.texture.size();
+            ((size.w as f32, size.h as f32), mask.threshold, mask.mapping)
+        });
+        [
+            Uniform::new("alpha_mask", 1_i32),
+            Uniform::new("alpha_mask_enabled", f32::from(u8::from(mask.is_some()))),
+            Uniform::new("alpha_mask_size", size),
+            Uniform::new("alpha_mask_mapping", mapping),
+            Uniform::new("blur_ignore_alpha", threshold),
+        ]
+    }
 }
 
 /// what one frame of alpha-mask preparation produced for a blur effect
@@ -51,6 +109,7 @@ struct Resources {
     key: ResourceKey,
     texture: GlesTexture,
     damage: OutputDamageTracker,
+    origin: Point<f64, Logical>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -132,6 +191,21 @@ impl AlphaMaskCache {
         self.entries.clear();
     }
 
+    pub(in crate::rendering) fn retained(&self, id: &Id) -> Option<RetainedAlphaMask> {
+        let resources = self
+            .entries
+            .iter()
+            .find(|entry| &entry.id == id)?
+            .resources
+            .as_ref()?;
+        Some(RetainedAlphaMask {
+            texture: resources.texture.clone(),
+            context: resources.key.context.clone(),
+            origin: resources.origin,
+            scale: f64::from_bits(resources.key.scale_bits),
+        })
+    }
+
     /// the outcome for a frame whose owner surface contributed no elements
     fn outcome_without_content(
         &mut self,
@@ -140,7 +214,11 @@ impl AlphaMaskCache {
         threshold: f32,
     ) -> AlphaMaskOutcome {
         match self.entries[index].reusable_mask(context) {
-            Some(texture) => AlphaMaskOutcome::Masked(PreparedAlphaMask { texture, threshold }),
+            Some(texture) => AlphaMaskOutcome::Masked(PreparedAlphaMask {
+                texture,
+                threshold,
+                mapping: (0.0, 0.0, 1.0),
+            }),
             None => AlphaMaskOutcome::Unmasked,
         }
     }
@@ -153,7 +231,12 @@ impl AlphaMaskCache {
         output: Rectangle<i32, Logical>,
         scale: f64,
     ) -> AlphaMaskOutcome {
-        let Some(mask) = effect.alpha_mask.as_ref() else {
+        let Some(SceneBlurAlphaMask {
+            source: SceneBlurAlphaSource::Live { surface, location },
+            threshold,
+            ..
+        }) = effect.alpha_mask.as_ref()
+        else {
             return AlphaMaskOutcome::Unmasked;
         };
         let index = self
@@ -173,11 +256,11 @@ impl AlphaMaskCache {
 
         let context = renderer.context_id();
         let mut elements = Vec::new();
-        if mask.surface.alive() {
+        if surface.alive() {
             super::super::surface_tree::render_elements(
                 renderer,
-                &mask.surface,
-                mask.location - output.loc,
+                surface,
+                *location - output.loc,
                 scale,
                 1.0,
                 None,
@@ -192,7 +275,7 @@ impl AlphaMaskCache {
             );
         }
         if elements.is_empty() {
-            return self.outcome_without_content(index, &context, mask.threshold.value());
+            return self.outcome_without_content(index, &context, threshold.value());
         }
         let source = elements
             .iter()
@@ -237,12 +320,14 @@ impl AlphaMaskCache {
             return AlphaMaskOutcome::Failed;
         }
         self.entries[index].failure = None;
-        let Some(resources) = self.entries[index].resources.as_ref() else {
+        let Some(resources) = self.entries[index].resources.as_mut() else {
             return AlphaMaskOutcome::Failed;
         };
+        resources.origin = output.loc.to_f64() + geometry.capture.loc.to_f64().to_logical(scale);
         AlphaMaskOutcome::Masked(PreparedAlphaMask {
             texture: resources.texture.clone(),
-            threshold: mask.threshold.value(),
+            threshold: threshold.value(),
+            mapping: (0.0, 0.0, 1.0),
         })
     }
 }
@@ -260,6 +345,7 @@ fn replace_resources(
         key,
         texture,
         damage: OutputDamageTracker::new(physical, Scale::from(scale), Transform::Normal),
+        origin: Point::default(),
     });
     Ok(())
 }
@@ -369,6 +455,7 @@ mod tests {
                 scale_bits: 1.0_f64.to_bits(),
             },
             texture: texture.clone(),
+            origin: Default::default(),
             damage: OutputDamageTracker::new(
                 Size::<i32, Physical>::from((8, 8)),
                 Scale::from(1.0),

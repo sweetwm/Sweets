@@ -21,8 +21,8 @@ use crate::{
     shell::{
         ImageId,
         hit_test::{
-            SceneBlur, SceneCloseFade, SceneDamage, SceneElement, SceneViewImage,
-            project_window_blur,
+            SceneBlur, SceneBlurAlphaSource, SceneCloseFade, SceneDamage, SceneElement,
+            SceneViewImage, project_window_blur,
         },
         layer::{LayerId, LayerScene},
         transition::visibility::{ResolvedVisibility, VisibilityDirection, WindowVisibilityFade},
@@ -106,6 +106,12 @@ impl LayerCloseTransition {
             .cloned()
             .map(|mut effect| {
                 effect.alpha *= alpha;
+                if let Some(mask) = effect.alpha_mask.as_mut() {
+                    mask.source = SceneBlurAlphaSource::Close {
+                        from: sample.outer,
+                        to: sample.geometry_outer,
+                    };
+                }
                 project_window_blur(&mut effect, sample.outer, sample.scale, sample.offset);
                 effect
             })
@@ -194,13 +200,18 @@ impl LayerScene {
         let rule = record.appearance.animation(LayerAnimationFamily::Close);
         let bounds = LayerSlideBounds::new(outer, &output);
         let resolved = resolve_layer_slide(configured, rule, record.anchor, bounds);
+        let effects = record.presented_blur.take().into_iter().collect::<Vec<_>>();
+        // a remap must rasterize into a different texture while the close owns this one
+        if effects.iter().any(|effect| effect.alpha_mask.is_some()) {
+            record.blur_id = smithay::backend::renderer::element::Id::new();
+        }
         self.pending_closes.push(PendingLayerClose {
             id: record.id,
             layer: record.layer,
             map_order: record.map_order,
             output_name: output.name(),
             outer,
-            effects: record.presented_blur.take().into_iter().collect(),
+            effects,
             shadow: record.presented_shadow.take(),
             dim_around: record.presented_dim.take(),
             spec: resolved.spec,

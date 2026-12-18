@@ -30,8 +30,8 @@ use crate::{
     cursor::CursorThemeSnapshot,
     protocol::surface_client_scale,
     shell::{
-        BorderFill, SceneBlur, SceneBorder, SceneElement, SceneOpenFade, SceneResize, SceneSurface,
-        SceneViewImage,
+        BorderFill, SceneBlur, SceneBlurAlphaSource, SceneBorder, SceneElement, SceneOpenFade,
+        SceneResize, SceneSurface, SceneViewImage,
     },
 };
 
@@ -187,6 +187,7 @@ pub(crate) struct OutputSceneRenderer {
     optimized_blur: RefCell<OptimizedBlurCache>,
     wallpaper: RefCell<wallpaper::WallpaperCache>,
     alpha_masks: RefCell<AlphaMaskCache>,
+    capture_alpha_masks: RefCell<AlphaMaskCache>,
     animation_snapshots: RefCell<AnimationSnapshotCache>,
     opening: RefCell<OpeningRenderCache>,
     resize: RefCell<ResizeRenderCache>,
@@ -767,6 +768,7 @@ impl OutputSceneRenderer {
             optimized_blur: RefCell::new(OptimizedBlurCache::default()),
             wallpaper: Default::default(),
             alpha_masks: RefCell::new(AlphaMaskCache::default()),
+            capture_alpha_masks: RefCell::new(AlphaMaskCache::default()),
             animation_snapshots: RefCell::new(AnimationSnapshotCache::default()),
             opening: RefCell::new(OpeningRenderCache::default()),
             resize: RefCell::new(ResizeRenderCache::default()),
@@ -783,6 +785,9 @@ impl OutputSceneRenderer {
         cursor: &CursorSnapshot,
         output: SceneOutput<'_>,
     ) -> Vec<SceneRenderElement> {
+        if output.target.is_capture() {
+            self.capture_alpha_masks.borrow_mut().begin_frame();
+        }
         let mut preparation = ScenePreparation {
             refresh: SnapshotRefresh::new(output.target.is_display()),
             openings: Vec::new(),
@@ -790,6 +795,9 @@ impl OutputSceneRenderer {
         let elements =
             self.prepare_scene_elements(renderer, views, scene, cursor, output, &mut preparation);
         views.finish_refresh(preparation.refresh, &output.into());
+        if output.target.is_capture() {
+            self.capture_alpha_masks.borrow_mut().finish_frame();
+        }
         elements
     }
 
@@ -906,7 +914,16 @@ impl OutputSceneRenderer {
                     ));
                 }
                 SceneElement::Blur(effect) => {
-                    let mut alpha_masks = self.alpha_masks.borrow_mut();
+                    let mut alpha_masks = if output.target.is_capture() {
+                        self.capture_alpha_masks.borrow_mut()
+                    } else {
+                        self.alpha_masks.borrow_mut()
+                    };
+                    let retained = effect.alpha_mask.as_ref().and_then(|mask| {
+                        matches!(mask.source, SceneBlurAlphaSource::Close { .. })
+                            .then(|| views.layer_alpha_mask(mask.image))
+                            .flatten()
+                    });
                     if let Some(element) = blur::render_element(
                         renderer,
                         effect,
@@ -914,7 +931,15 @@ impl OutputSceneRenderer {
                         output.scale,
                         optimized,
                         Some(&mut alpha_masks),
+                        retained.as_ref(),
                     ) {
+                        if snapshot_refresh.is_enabled()
+                            && let Some(mask) = effect.alpha_mask.as_ref()
+                            && matches!(mask.source, SceneBlurAlphaSource::Live { .. })
+                            && let Some(retained) = alpha_masks.retained(&effect.id)
+                        {
+                            snapshot_refresh.cache_layer_alpha_mask(mask.image, retained);
+                        }
                         snapshot_refresh.cache_blur(
                             effect.snapshot_owner,
                             effect,
@@ -1448,6 +1473,7 @@ impl OutputSceneRenderer {
         self.wallpaper.borrow_mut().release();
         self.optimized_blur.borrow_mut().release();
         self.alpha_masks.borrow_mut().release();
+        self.capture_alpha_masks.borrow_mut().release();
     }
 
     pub(crate) fn optimized_blur_stats(&self) -> OptimizedBlurStats {

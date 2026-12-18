@@ -127,9 +127,21 @@ pub(crate) struct SceneBlur {
 
 #[derive(Clone)]
 pub(crate) struct SceneBlurAlphaMask {
-    pub(crate) surface: WlSurface,
-    pub(crate) location: Point<i32, Logical>,
+    pub(crate) image: super::ImageId,
+    pub(crate) source: SceneBlurAlphaSource,
     pub(crate) threshold: sweets_config::BlurIgnoreAlpha,
+}
+
+#[derive(Clone)]
+pub(crate) enum SceneBlurAlphaSource {
+    Live {
+        surface: WlSurface,
+        location: Point<i32, Logical>,
+    },
+    Close {
+        from: LayoutRect,
+        to: LayoutRect,
+    },
 }
 
 pub(crate) struct SpecialBlurVisual {
@@ -1898,15 +1910,18 @@ pub(super) fn project_window_blur(
         clip.radius = scaled_corner_radius(clip.radius, scale);
     }
     effect.radius = scaled_corner_radius(effect.radius, scale);
-    if let Some(mask) = effect.alpha_mask.as_mut()
-        && let Some(location) = super::transition::motion::transform_layout_rect(
-            LayoutRect::new((mask.location.x, mask.location.y), (1, 1)),
+    if let Some(SceneBlurAlphaMask {
+        source: SceneBlurAlphaSource::Live { location, .. },
+        ..
+    }) = effect.alpha_mask.as_mut()
+        && let Some(projected) = super::transition::motion::transform_layout_rect(
+            LayoutRect::new((location.x, location.y), (1, 1)),
             anchor,
             scale,
             offset,
         )
     {
-        mask.location = location.location.into();
+        *location = projected.location.into();
     }
 }
 
