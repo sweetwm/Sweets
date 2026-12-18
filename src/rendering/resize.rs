@@ -82,6 +82,7 @@ impl ResizeRenderCache {
     /// way through the same transition, and its entry is not this frame's to
     /// retire
     pub(super) fn begin_frame(&mut self, output_name: &str) {
+        self.discard_pending(output_name);
         self.live.retain(|key| key.output_name != output_name);
         self.failed = false;
     }
@@ -458,6 +459,14 @@ impl ResizeRenderCache {
                 opacity: pending.opacity,
                 radius: pending.radius,
             });
+        }
+    }
+
+    pub(super) fn discard_pending(&mut self, output_name: &str) {
+        for entry in &mut self.entries {
+            if entry.key.output_name == output_name {
+                entry.pending = None;
+            }
         }
     }
 

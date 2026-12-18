@@ -85,6 +85,7 @@ struct ShadedObject {
 
 impl OpeningRenderCache {
     pub(super) fn begin_frame(&mut self, output_name: &str) {
+        self.discard_pending(output_name);
         self.live.retain(|key| {
             self.active
                 .get(key)
@@ -119,7 +120,7 @@ impl OpeningRenderCache {
         };
         match prepared {
             Ok(prepared) => {
-                if output.target == RenderTarget::Display {
+                if output.target == RenderTarget::Display && prepared.element.is_some() {
                     self.pending.insert(
                         key,
                         PendingOpeningTexture {
@@ -503,6 +504,11 @@ impl OpeningRenderCache {
                 views.replace_accepted_content(renderer, replacement, resize_source);
             }
         }
+    }
+
+    pub(super) fn discard_pending(&mut self, output_name: &str) {
+        self.pending
+            .retain(|_, pending| pending.output_name != output_name);
     }
 
     pub(super) fn take_failed(&mut self) -> bool {
