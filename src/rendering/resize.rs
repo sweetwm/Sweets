@@ -696,6 +696,11 @@ fn render_frozen_content(
         )
         .snapshot_context("rendering frozen resize texture")
         .map_err(ResizeRenderError::Renderer)?;
+    if result.damage.is_none() {
+        return Err(ResizeRenderError::Renderer(
+            SnapshotRenderError::UndrawnTexture,
+        ));
+    }
     let sync = result.sync;
     drop(framebuffer);
     Ok((texture, sync))
