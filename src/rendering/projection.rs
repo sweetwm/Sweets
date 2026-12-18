@@ -42,6 +42,7 @@ render_elements! {
     Damage=ExtraDamage,
     RescaledCursor=ScaledXwaylandCursor,
     SnapshotTexture=CropRenderElement<TextureRenderElement<GlesTexture>>,
+    ClippedFrozenTexture=CropRenderElement<RescaleRenderElement<TextureRenderElement<GlesTexture>>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     ClippedMemory=CropRenderElement<MemoryRenderBufferRenderElement<GlesRenderer>>,
     Solid=SolidColorRenderElement,
@@ -255,6 +256,9 @@ impl OutputSceneRenderer {
                     }
                     SceneRenderElement::SnapshotTexture(element) => {
                         ProjectedSource::SnapshotTexture(element)
+                    }
+                    SceneRenderElement::ClippedFrozenTexture(element) => {
+                        ProjectedSource::ClippedFrozenTexture(element)
                     }
                     SceneRenderElement::Memory(element) => ProjectedSource::Memory(element),
                     SceneRenderElement::ClippedMemory(element) => {
