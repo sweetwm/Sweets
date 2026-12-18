@@ -66,6 +66,8 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        let pointer = self.input.pointer_location;
+        let fullscreen_under_pointer = self.shell.presented_fullscreen_at(pointer);
         on_commit_buffer_handler::<Self>(surface);
         super::super::tearing::observe_applied_commit(surface);
         self.associate_legacy_x11_commit(surface);
@@ -149,7 +151,8 @@ impl CompositorHandler for State {
         if toplevel_membership_changed {
             self.sync_workspace_protocol();
         }
-        if repair_pointer {
+        if repair_pointer || fullscreen_under_pointer != self.shell.presented_fullscreen_at(pointer)
+        {
             self.repair_pointer();
         }
         let redraw = lock_commit

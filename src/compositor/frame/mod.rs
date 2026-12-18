@@ -66,7 +66,6 @@ impl State {
         }
         self.prepare_window_relayout_frame(now, ready_outputs);
         self.prepare_border_frame(now);
-        self.prepare_opacity_frame(now);
         for (output, target, commit_target) in output_targets {
             let name = output.name();
             self.prepare_output_timing(output, *commit_target);
@@ -79,6 +78,8 @@ impl State {
             self.prepare_workspace_transition_frame(&name, *target);
             self.prepare_layer_frame(&name, *target);
         }
+        // Timing can apply a covering commit and change the visible fullscreen state.
+        self.prepare_opacity_frame(now);
     }
 
     fn accept_frame_round(

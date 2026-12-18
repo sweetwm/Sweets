@@ -509,11 +509,16 @@ impl State {
 
     pub(crate) fn handle_resize_transaction_timeout(&mut self, generation: u64) {
         let owned = self.overview_owns_input();
+        let pointer = self.input.pointer_location;
+        let fullscreen_under_pointer = self.shell.presented_fullscreen_at(pointer);
         self.shell.handle_resize_transaction_timeout(generation);
         if owned && !self.overview_owns_input() {
             self.finish_overview_change();
         }
         self.release_resize_transaction_blockers();
+        if fullscreen_under_pointer != self.shell.presented_fullscreen_at(pointer) {
+            self.repair_pointer();
+        }
         self.redraw_requested = true;
     }
 
@@ -768,6 +773,8 @@ impl State {
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {
+        let pointer = self.input.pointer_location;
+        let fullscreen_under_pointer = self.shell.presented_fullscreen_at(pointer);
         let display = self.display_handle.clone();
         loop {
             self.shell.finish_ready_resize_transaction();
@@ -778,6 +785,9 @@ impl State {
             for client in clients {
                 super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
             }
+        }
+        if fullscreen_under_pointer != self.shell.presented_fullscreen_at(pointer) {
+            self.repair_pointer();
         }
         self.finish_pending_new_window_follow();
     }

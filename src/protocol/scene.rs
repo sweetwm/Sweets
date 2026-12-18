@@ -115,7 +115,7 @@ impl State {
         }
         let fullscreen_outputs = self
             .shell
-            .fullscreen_output_names()
+            .presented_fullscreen_output_names()
             .into_iter()
             .filter(|_| !self.overview_presented())
             .map(str::to_owned)
@@ -194,7 +194,7 @@ impl State {
         let fullscreen_outputs = if self.overview_presented() {
             Vec::new()
         } else {
-            self.shell.fullscreen_output_names()
+            self.shell.presented_fullscreen_output_names()
         };
         let on_fullscreen_output =
             |surface: &SceneSurface| fullscreen_outputs.contains(&surface.output_name.as_str());
@@ -283,7 +283,7 @@ impl State {
         if !self.overview_presented() {
             return elements;
         }
-        let fullscreen = self.shell.fullscreen_output_names();
+        let fullscreen = self.shell.presented_fullscreen_output_names();
         let hidden_layers = layers
             .iter()
             .any(|layer| matches!(layer, Layer::Top | Layer::Bottom | Layer::Background));
@@ -371,7 +371,7 @@ impl State {
         }
         self.overlay_pointer_target(point).or_else(|| {
             if self.overview_owns_input() {
-                return (self.overview_presented() || !self.shell.fullscreen_at(point))
+                return (self.overview_presented() || !self.shell.presented_fullscreen_at(point))
                     .then(|| {
                         self.layers
                             .surface_under(point, &[Layer::Top], LayerScenePart::All)
@@ -381,7 +381,7 @@ impl State {
             if self.shell.special_workspace_presented_at(point) {
                 return self.shell.special_surface_under(point);
             }
-            if self.shell.fullscreen_at(point) {
+            if self.shell.presented_fullscreen_at(point) {
                 self.shell.surface_under(point)
             } else {
                 self.layer_above_windows_under(point)
@@ -434,7 +434,7 @@ impl State {
             && !self.pointer.is_grabbed()
             && !self.overview_owns_input()
             && !self.shell.special_workspace_presented_at(point)
-            && !self.shell.fullscreen_at(point)
+            && !self.shell.presented_fullscreen_at(point)
             && !self.config_error_bars.contains_point(point)
             && !self.bindings_overlay.contains_point(point)
             && !self.mode_indicator.contains_point(point)
@@ -479,7 +479,7 @@ impl State {
             self.input_method_surface_is_visible(surface)
                 || self.layers.scene_contains_surface(
                     surface,
-                    fullscreen.get_or_init(|| self.shell.fullscreen_output_names()),
+                    fullscreen.get_or_init(|| self.shell.presented_fullscreen_output_names()),
                 )
                 || scene
                     .get_or_init(|| self.shell.scene_surfaces())

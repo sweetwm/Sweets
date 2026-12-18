@@ -1,7 +1,7 @@
 use smithay::{
     desktop::utils::{surface_primary_scanout_output, with_surfaces_surface_tree},
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point},
+    utils::{Logical, Point, Rectangle},
 };
 
 use tracing::debug;
@@ -411,6 +411,38 @@ impl ShellState {
 
     pub(crate) fn fullscreen_output_names(&self) -> Vec<&str> {
         self.desktop.fullscreen_output_names()
+    }
+
+    fn held_fullscreen_outputs<'a>(
+        &'a self,
+        covers: &'a [super::transaction::PresentedCover],
+    ) -> impl Iterator<Item = &'a str> {
+        covers
+            .iter()
+            .filter(|cover| cover.kind == super::transaction::CoverKind::Fullscreen)
+            .filter_map(|cover| self.presented_output_name(cover.view))
+    }
+
+    pub(crate) fn presented_fullscreen_output_names(&self) -> Vec<&str> {
+        self.presented_cover_state().map_or_else(
+            || self.fullscreen_output_names(),
+            |covers| self.held_fullscreen_outputs(covers).collect(),
+        )
+    }
+
+    pub(crate) fn presented_fullscreen_at(&self, point: Point<f64, Logical>) -> bool {
+        self.presented_cover_state().map_or_else(
+            || self.fullscreen_at(point),
+            |covers| {
+                self.held_fullscreen_outputs(covers).any(|output| {
+                    self.desktop.output_bounds(output).is_some_and(|bounds| {
+                        Rectangle::<i32, Logical>::new(bounds.location.into(), bounds.size.into())
+                            .to_f64()
+                            .contains(point)
+                    })
+                })
+            },
+        )
     }
 
     pub(crate) fn fullscreen_tearing_candidate(
