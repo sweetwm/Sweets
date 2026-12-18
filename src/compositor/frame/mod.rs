@@ -89,9 +89,17 @@ impl State {
         failures: FrameFailures,
         frames: &mut [OutputFrame<'_>],
     ) {
-        self.settle_frame_failures(&failures);
         // preserve render order within each group, as the native backend does
         frames.sort_by_key(|frame| !frame.outcome.submitted());
+        // A submission can apply FIFO commits inline, after its peers have already rendered.
+        for frame in frames.iter().take_while(|frame| frame.outcome.submitted()) {
+            if let Some(RenderState::Native { states, .. } | RenderState::Composited(states)) =
+                &frame.state
+            {
+                self.record_output_render_submission(frame.output, states);
+            }
+        }
+        self.settle_frame_failures(&failures);
         if !frames.is_empty() && self.accept_border_frame() {
             self.request_redraw();
         }
@@ -184,19 +192,10 @@ impl State {
                 render_feedback,
                 scanout_feedback,
             }) => {
-                self.apply_output_render_state(
-                    output,
-                    states,
-                    render_feedback,
-                    scanout_feedback,
-                    frame.outcome.submitted(),
-                );
+                self.apply_output_render_state(output, states, render_feedback, scanout_feedback);
             }
             Some(RenderState::Composited(states)) => {
                 self.update_output_primary_state(output, states);
-                if frame.outcome.submitted() {
-                    self.record_output_render_submission(output, states);
-                }
             }
             None => {}
         }
