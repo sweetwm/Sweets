@@ -5,14 +5,14 @@ use smithay::{
             Bind, Color32F, ContextId, Offscreen, Renderer,
             damage::OutputDamageTracker,
             element::{
-                Element, Id, Kind,
-                surface::{WaylandSurfaceRenderElement, render_elements_from_surface_tree},
+                Element, Id, RenderElement,
+                utils::{Relocate, RelocateRenderElement},
             },
             gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, ffi},
             utils::CommitCounter,
         },
     },
-    utils::{Buffer, IsAlive, Logical, Physical, Point, Rectangle, Scale, Size, Transform},
+    utils::{Buffer, IsAlive, Logical, Physical, Rectangle, Scale, Size, Transform},
 };
 
 use crate::shell::SceneBlur;
@@ -172,24 +172,25 @@ impl AlphaMaskCache {
         self.entries[index].seen = self.frame;
 
         let context = renderer.context_id();
-        let location = mask.location - output.loc;
-        let physical: Point<i32, Physical> = location.to_physical_precise_round(scale);
-        let local = physical - geometry.capture.loc;
-        let elements = if mask.surface.alive() {
-            render_elements_from_surface_tree::<
-                GlesRenderer,
-                WaylandSurfaceRenderElement<GlesRenderer>,
-            >(
+        let mut elements = Vec::new();
+        if mask.surface.alive() {
+            super::super::surface_tree::render_elements(
                 renderer,
                 &mask.surface,
-                local,
+                mask.location - output.loc,
                 scale,
                 1.0,
-                Kind::Unspecified,
-            )
-        } else {
-            Vec::new()
-        };
+                None,
+                |_, _, _, element| {
+                    // Translate after rounding on the output grid, even at a clipped edge.
+                    elements.push(RelocateRenderElement::from_element(
+                        element,
+                        geometry.capture.loc.upscale(-1),
+                        Relocate::Relative,
+                    ));
+                },
+            );
+        }
         if elements.is_empty() {
             return self.outcome_without_content(index, &context, mask.threshold.value());
         }
@@ -266,7 +267,7 @@ fn replace_resources(
 fn render_mask(
     renderer: &mut GlesRenderer,
     entry: &mut Entry,
-    elements: &[WaylandSurfaceRenderElement<GlesRenderer>],
+    elements: &[impl RenderElement<GlesRenderer>],
 ) -> Result<(), CacheError> {
     let resources = entry
         .resources

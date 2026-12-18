@@ -4,10 +4,11 @@ use smithay::{
         gles::GlesRenderer,
         utils::{Buffer as RendererBuffer, RendererSurfaceStateUserData},
     },
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
     utils::{Logical, Physical, Point, Rectangle, Scale},
     wayland::{
         alpha_modifier::AlphaModifierSurfaceCachedState,
-        compositor::{TraversalAction, with_surface_tree_downward},
+        compositor::{SurfaceData, TraversalAction, with_surface_tree_downward},
     },
 };
 
@@ -100,60 +101,20 @@ fn render_internal(
     target: ColorTarget,
     retain_buffers: bool,
 ) -> SnapshotSurfaceTree {
-    let scale = Scale::from(output_scale);
-    // Keep the root's fractional phase until Smithay rounds the surface endpoints.
-    let initial = TreeLocation::new(scene.location - output_geometry.loc, scale);
     let mut nodes = Vec::new();
     let mut buffers = Vec::new();
-    with_surface_tree_downward(
+    render_elements(
+        renderer,
         &scene.surface,
-        initial,
-        |_, states, location| {
-            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
-                return TraversalAction::SkipChildren;
-            };
-            let guard = data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(view) = guard.view() else {
-                return TraversalAction::SkipChildren;
-            };
-            TraversalAction::DoChildren(location.offset(view.offset, scale))
-        },
-        |surface, states, location| {
-            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
-                return;
-            };
-            let guard = data
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let Some(view) = guard.view() else {
-                return;
-            };
-            if retain_buffers && let Some(buffer) = guard.buffer().cloned() {
-                buffers.push(buffer);
-            }
-            let location = location.offset(view.offset, scale);
-            drop(guard);
+        scene.location - output_geometry.loc,
+        output_scale,
+        scene.opacity,
+        retain_buffers.then_some(&mut buffers),
+        |renderer, states, location, element| {
             let snapshot_alpha = scene.snapshot_opacity.map(|opacity| {
                 let mut modifier = states.cached_state.get::<AlphaModifierSurfaceCachedState>();
                 opacity * modifier.current().multiplier_f32().unwrap_or(1.0)
             });
-            let element = match WaylandSurfaceRenderElement::from_surface(
-                renderer,
-                surface,
-                states,
-                location.physical,
-                scene.opacity,
-                Kind::Unspecified,
-            ) {
-                Ok(Some(element)) => element,
-                Ok(None) => return,
-                Err(error) => {
-                    tracing::warn!(%error, "failed to import a surface-tree buffer");
-                    return;
-                }
-            };
             let element = match committed_description(states)
                 .filter(|record| !record.description.is_identity())
                 .and_then(|record| Some((record.id, record.description.conversion(target)?)))
@@ -188,7 +149,71 @@ fn render_internal(
                 blur_source,
             });
         },
-        |_, _, _| true,
     );
     SnapshotSurfaceTree { nodes, buffers }
+}
+
+pub(super) fn render_elements(
+    renderer: &mut GlesRenderer,
+    root: &WlSurface,
+    location: Point<i32, Logical>,
+    scale: f64,
+    alpha: f32,
+    mut buffers: Option<&mut Vec<RendererBuffer>>,
+    mut visit: impl FnMut(
+        &mut GlesRenderer,
+        &SurfaceData,
+        TreeLocation,
+        WaylandSurfaceRenderElement<GlesRenderer>,
+    ),
+) {
+    let scale = Scale::from(scale);
+    // Keep the root's fractional phase until Smithay rounds the surface endpoints.
+    with_surface_tree_downward(
+        root,
+        TreeLocation::new(location, scale),
+        |_, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return TraversalAction::SkipChildren;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return TraversalAction::SkipChildren;
+            };
+            TraversalAction::DoChildren(location.offset(view.offset, scale))
+        },
+        |surface, states, location| {
+            let Some(data) = states.data_map.get::<RendererSurfaceStateUserData>() else {
+                return;
+            };
+            let guard = data
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(view) = guard.view() else {
+                return;
+            };
+            if let Some(buffers) = buffers.as_deref_mut()
+                && let Some(buffer) = guard.buffer().cloned()
+            {
+                buffers.push(buffer);
+            }
+            let location = location.offset(view.offset, scale);
+            drop(guard);
+            match WaylandSurfaceRenderElement::from_surface(
+                renderer,
+                surface,
+                states,
+                location.physical,
+                alpha,
+                Kind::Unspecified,
+            ) {
+                Ok(Some(element)) => visit(renderer, states, location, element),
+                Ok(None) => {}
+                Err(error) => tracing::warn!(%error, "failed to import a surface-tree buffer"),
+            }
+        },
+        |_, _, _| true,
+    );
 }
