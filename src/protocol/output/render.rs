@@ -22,12 +22,11 @@ use super::State;
 impl State {
     /// updates surface attribution and DMA-BUF feedback after native composition
     pub(crate) fn apply_output_render_state(
-        &mut self,
+        &self,
         output: &Output,
         states: &RenderElementStates,
         render_feedback: &DmabufFeedback,
         scanout_feedback: &DmabufFeedback,
-        submitted: bool,
     ) {
         for surface in self.update_output_primary_state(output, states) {
             send_dmabuf_feedback_surface_tree(
@@ -38,9 +37,6 @@ impl State {
                     select_dmabuf_feedback(surface, states, render_feedback, scanout_feedback)
                 },
             );
-        }
-        if submitted {
-            self.record_output_render_submission(output, states);
         }
     }
 
