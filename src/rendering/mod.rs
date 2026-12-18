@@ -1379,6 +1379,11 @@ impl OutputSceneRenderer {
             }
         }
         if owns_frame {
+            if animation_batch_failed {
+                // the ready surfaces won this frame, including on an undamaged submission
+                self.opening.borrow_mut().discard_pending(output.name);
+                self.resize.borrow_mut().discard_pending(output.name);
+            }
             self.alpha_masks.borrow_mut().finish_frame();
             self.opening
                 .borrow_mut()
