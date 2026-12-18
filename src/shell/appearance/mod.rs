@@ -460,7 +460,10 @@ impl ShellState {
                 self.blur_epoch,
                 self.corner_radius_for(view_id, outer, fullscreen),
                 opacity,
-                self.view_dim_target(view, visually_focused),
+                self.view_dim_for(
+                    view,
+                    DimState::new(visually_focused == Some(view_id), fullscreen),
+                ),
                 self.view_shadow(view_id, outer, fullscreen),
             )
             .with_maximize_chrome(maximized_to_edges),

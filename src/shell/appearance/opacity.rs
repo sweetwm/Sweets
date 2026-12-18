@@ -299,7 +299,7 @@ impl ShellState {
     ) -> DimState {
         DimState::new(
             visually_focused == Some(view_id),
-            self.desktop.is_fullscreen(view_id),
+            self.visually_fullscreen(view_id),
         )
     }
 
@@ -331,11 +331,11 @@ impl ShellState {
         view: &View,
         visually_focused: Option<ViewId>,
     ) -> ViewDim {
-        self.modal_dim_target(
-            view.id(),
-            view.appearance_decision()
-                .dim_value(self.dim_state_for(view.id(), visually_focused)),
-        )
+        self.view_dim_for(view, self.dim_state_for(view.id(), visually_focused))
+    }
+
+    pub(in crate::shell) fn view_dim_for(&self, view: &View, state: DimState) -> ViewDim {
+        self.modal_dim_target(view.id(), view.appearance_decision().dim_value(state))
     }
 
     pub(in crate::shell) fn modal_dim_target(&self, id: ViewId, ordinary: ViewDim) -> ViewDim {
@@ -372,12 +372,6 @@ impl ShellState {
         let master_enabled = self.animations.enabled();
         let gaming_mode = self.gaming_mode;
         let spec = self.animations.window_opacity();
-        let fullscreen = self
-            .views
-            .iter()
-            .filter(|view| self.desktop.is_fullscreen(view.id()))
-            .map(View::id)
-            .collect::<std::collections::HashSet<_>>();
         let presented_fullscreen = self
             .views
             .iter()
@@ -403,7 +397,7 @@ impl ShellState {
             );
             let dim_state = DimState::new(
                 visually_focused == Some(view.id()),
-                fullscreen.contains(&view.id()),
+                presented_fullscreen.contains(&view.id()),
             );
             let mut dim = view.appearance_decision().dim_value(dim_state);
             if modal_parents.contains(&view.id()) && modal_dim.alpha() > dim.alpha() {
