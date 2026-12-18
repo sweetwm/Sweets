@@ -7,7 +7,7 @@ use smithay::{
         },
         gles::{GlesRenderer, GlesTexture},
     },
-    utils::{Physical, Point, Rectangle, Transform},
+    utils::{Physical, Point, Rectangle, Size, Transform},
 };
 
 use super::{CachedBlur, CachedRenderElement, SnapshotOutputSpace, ViewImageCache, relocated};
@@ -123,13 +123,11 @@ impl FrozenLayerImage {
             |mut elements, plane| {
                 match plane {
                     Plane::Pixels { buffer, bounds } => {
-                        elements.push(pixel_element(
-                            buffer,
-                            *bounds,
-                            fade,
-                            offset,
-                            target.scale(),
-                        )?);
+                        let bounds = Rectangle::new(bounds.loc + offset, bounds.size);
+                        elements.push(
+                            pixel_texture(buffer, bounds.size, bounds, fade, target.scale())?
+                                .into(),
+                        );
                     }
                     Plane::Backdrop(effect) if !effect.excluded_from(capture) => {
                         let mut effect = effect.clone();
@@ -148,21 +146,20 @@ impl FrozenLayerImage {
     }
 }
 
-fn pixel_element(
+pub(in crate::rendering) fn pixel_texture(
     buffer: &TextureBuffer<GlesTexture>,
+    source_size: Size<i32, Physical>,
     bounds: Rectangle<i32, Physical>,
     fade: f32,
-    offset: Point<i32, Physical>,
     scale: f64,
-) -> Option<SceneRenderElement> {
-    let location = bounds.loc + offset;
+) -> Option<RescaleRenderElement<TextureRenderElement<GlesTexture>>> {
     // Round the intermediate destination outward, then restore its exact pixel extent.
     let size = bounds.size.to_f64().to_logical(scale).to_i32_ceil();
     let texture = TextureRenderElement::from_texture_buffer(
-        location.to_f64(),
+        bounds.loc.to_f64(),
         buffer,
         Some(fade),
-        Some(Rectangle::from_size(bounds.size.to_f64().to_logical(1.0))),
+        Some(Rectangle::from_size(source_size.to_f64().to_logical(1.0))),
         Some(size),
         Kind::Unspecified,
     );
@@ -170,17 +167,14 @@ fn pixel_element(
     if mapped.w <= 0 || mapped.h <= 0 {
         return None;
     }
-    Some(
-        RescaleRenderElement::from_element(
-            texture,
-            location,
-            (
-                f64::from(bounds.size.w) / f64::from(mapped.w),
-                f64::from(bounds.size.h) / f64::from(mapped.h),
-            ),
-        )
-        .into(),
-    )
+    Some(RescaleRenderElement::from_element(
+        texture,
+        bounds.loc,
+        (
+            f64::from(bounds.size.w) / f64::from(mapped.w),
+            f64::from(bounds.size.h) / f64::from(mapped.h),
+        ),
+    ))
 }
 
 #[cfg(test)]

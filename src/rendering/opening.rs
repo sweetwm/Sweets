@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet};
 
 use smithay::{
     backend::renderer::{
+        element::{texture::TextureBuffer, utils::CropRenderElement},
         gles::{GlesError, GlesRenderer, GlesTexture},
         utils::CommitCounter,
     },
-    utils::{Logical, Rectangle},
+    utils::{Logical, Physical, Rectangle, Transform},
 };
 use tracing::{debug, warn};
 
@@ -24,6 +25,7 @@ use super::{
     geometry::physical_rect_from_rounded_edges,
     prepare_border_element,
     resize::{TransitionRenderOutcome, resize_texture_element, texture_clipped_away},
+    snapshot::pixel_texture,
     upload::FillPixel,
 };
 
@@ -78,7 +80,7 @@ struct CachedTransformObject {
 #[derive(Clone)]
 struct ShadedObject {
     texture: GlesTexture,
-    bounds: Rectangle<i32, Logical>,
+    bounds: Rectangle<i32, Physical>,
 }
 
 impl OpeningRenderCache {
@@ -315,20 +317,27 @@ impl OpeningRenderCache {
     ) -> Result<Option<SceneRenderElement>, OpeningRenderError> {
         let shaded = self.shaded_object(renderer, fill, open, output, texture, window)?;
         let Some(program) = self.shader_program(renderer, open) else {
-            if texture_clipped_away(shaded.bounds, open.clip, output) {
+            let crop = open.clip.map_or(Some(shaded.bounds), |clip| {
+                shaded.bounds.intersection(physical_rect_from_rounded_edges(
+                    clip,
+                    output.geometry,
+                    output.scale,
+                ))
+            });
+            let Some(crop) = crop.filter(|crop| !crop.is_empty()) else {
                 return Ok(None);
-            }
-            return resize_texture_element(
-                renderer,
-                shaded.texture,
+            };
+            let buffer =
+                TextureBuffer::from_texture(renderer, shaded.texture, 1, Transform::Normal, None);
+            let element = pixel_texture(
+                &buffer,
+                shaded.bounds.size,
                 shaded.bounds,
                 open.fade,
-                sweets_config::CornerRadius::default(),
-                output,
-                open.clip,
+                output.scale,
             )
-            .map(Some)
-            .ok_or(OpeningRenderError::Shader);
+            .ok_or(OpeningRenderError::Shader)?;
+            return Ok(CropRenderElement::from_element(element, output.scale, crop).map(Into::into));
         };
         Ok(super::animation_shader::element(
             renderer,
@@ -397,7 +406,7 @@ impl OpeningRenderCache {
         .map_err(OpeningRenderError::Composition)?;
         let shaded = ShadedObject {
             texture: shaded_texture,
-            bounds: super::closing::logical_bounds(bounds, output.geometry, output.scale),
+            bounds,
         };
         if let Some(cached) = self.transform_objects.get_mut(&key) {
             cached.shaded = Some(shaded.clone());

@@ -15,7 +15,7 @@ use smithay::{
             element::TextureShaderElement,
         },
     },
-    utils::{Logical, Rectangle, Size, Transform},
+    utils::{Logical, Physical, Rectangle, Size, Transform},
 };
 
 use super::{
@@ -195,7 +195,7 @@ pub(super) struct ShaderFrame {
     pub(super) program: GlesTexProgram,
     pub(super) texture: GlesTexture,
     /// what `texture` covers: the window and its shadow
-    pub(super) texture_bounds: Rectangle<i32, Logical>,
+    pub(super) texture_bounds: Rectangle<i32, Physical>,
     pub(super) window: Rectangle<i32, Logical>,
     pub(super) visibility: f32,
     pub(super) direction: f32,
@@ -218,17 +218,21 @@ pub(super) fn element(
     if bounds.size.w <= 0 || bounds.size.h <= 0 {
         return None;
     }
+    let mut draw_bounds = bounds.to_f64().to_logical(output.scale).to_i32_up();
+    draw_bounds.loc += output.geometry.loc;
     let area = Rectangle::new(
         (window.loc.x - margin_w, window.loc.y - margin_h).into(),
         (window.size.w + 2 * margin_w, window.size.h + 2 * margin_h).into(),
     )
-    .merge(bounds);
+    .merge(draw_bounds);
     let crop = texture_crop(area, frame.clip, output)?;
     let physical = physical_rect_from_rounded_edges(area, output.geometry, output.scale);
     let texture_size = frame.texture.size();
     let buffer = TextureBuffer::from_texture(renderer, frame.texture, 1, Transform::Normal, None);
     let inner = TextureRenderElement::from_texture_buffer(
-        physical.loc.to_f64(),
+        (area.loc - output.geometry.loc)
+            .to_f64()
+            .to_physical(output.scale),
         &buffer,
         Some(1.0),
         Some(Rectangle::from_size(Size::<f64, Logical>::from((
@@ -238,16 +242,20 @@ pub(super) fn element(
         Some(area.size),
         Kind::Unspecified,
     );
-    let width = f64::from(window.size.w);
-    let height = f64::from(window.size.h);
+    let window_pixels = physical_rect_from_rounded_edges(window, output.geometry, output.scale);
+    let width = f64::from(window_pixels.size.w);
+    let height = f64::from(window_pixels.size.h);
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
     let uniforms = vec![
         Uniform::new(
             "sweets_area_to_window",
             [
-                (f64::from(area.size.w) / width) as f32,
-                (f64::from(area.size.h) / height) as f32,
-                (f64::from(area.loc.x - window.loc.x) / width) as f32,
-                (f64::from(area.loc.y - window.loc.y) / height) as f32,
+                (f64::from(physical.size.w) / width) as f32,
+                (f64::from(physical.size.h) / height) as f32,
+                (f64::from(physical.loc.x - window_pixels.loc.x) / width) as f32,
+                (f64::from(physical.loc.y - window_pixels.loc.y) / height) as f32,
             ],
         ),
         Uniform::new(
@@ -255,13 +263,13 @@ pub(super) fn element(
             [
                 (width / f64::from(bounds.size.w)) as f32,
                 (height / f64::from(bounds.size.h)) as f32,
-                (f64::from(window.loc.x - bounds.loc.x) / f64::from(bounds.size.w)) as f32,
-                (f64::from(window.loc.y - bounds.loc.y) / f64::from(bounds.size.h)) as f32,
+                (f64::from(window_pixels.loc.x - bounds.loc.x) / f64::from(bounds.size.w)) as f32,
+                (f64::from(window_pixels.loc.y - bounds.loc.y) / f64::from(bounds.size.h)) as f32,
             ],
         ),
         Uniform::new("sweets_visibility", frame.visibility.clamp(0.0, 1.0)),
         Uniform::new("sweets_direction", frame.direction),
-        Uniform::new("sweets_size", [width as f32, height as f32]),
+        Uniform::new("sweets_size", [window.size.w as f32, window.size.h as f32]),
         Uniform::new("sweets_scale", output.scale as f32),
         Uniform::new("sweets_seed", frame.seed),
     ];

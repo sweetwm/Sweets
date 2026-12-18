@@ -3,9 +3,10 @@ use std::collections::{HashMap, HashSet};
 use smithay::{
     backend::renderer::{
         ErasedContextId, Renderer,
+        element::{texture::TextureBuffer, utils::CropRenderElement},
         gles::{GlesRenderer, GlesTexture},
     },
-    utils::{Logical, Rectangle},
+    utils::{Logical, Physical, Point, Rectangle, Transform},
 };
 use tracing::warn;
 
@@ -19,8 +20,7 @@ use super::{
     SceneOutput, SceneRenderElement,
     animation_snapshot::{SnapshotRenderError, render_snapshot_elements},
     geometry::physical_rect_from_rounded_edges,
-    resize::resize_texture_element,
-    snapshot::{FrozenLayerImage, ViewImageCache},
+    snapshot::{FrozenLayerImage, ViewImageCache, pixel_texture},
     upload::FillPixel,
 };
 
@@ -42,58 +42,30 @@ struct CachedCloseObject {
 enum CloseContent {
     Window {
         texture: GlesTexture,
-        bounds: Rectangle<i32, Logical>,
+        bounds: Rectangle<i32, Physical>,
     },
     Layer(FrozenLayerImage),
-}
-
-/// `bounds` back in logical coordinates, rounded outward so nothing is lost
-pub(super) fn logical_bounds(
-    bounds: Rectangle<i32, smithay::utils::Physical>,
-    output_geometry: Rectangle<i32, Logical>,
-    scale: f64,
-) -> Rectangle<i32, Logical> {
-    let map = |value: i32, round_up: bool| {
-        let scaled = f64::from(value) / scale;
-        (if round_up {
-            scaled.ceil()
-        } else {
-            scaled.floor()
-        }) as i32
-    };
-    let left = map(bounds.loc.x, false) + output_geometry.loc.x;
-    let top = map(bounds.loc.y, false) + output_geometry.loc.y;
-    let right = map(bounds.loc.x.saturating_add(bounds.size.w), true) + output_geometry.loc.x;
-    let bottom = map(bounds.loc.y.saturating_add(bounds.size.h), true) + output_geometry.loc.y;
-    Rectangle::new(
-        (left, top).into(),
-        (right.saturating_sub(left), bottom.saturating_sub(top)).into(),
-    )
 }
 
 /// `bounds` under the same whole-object transform that takes `outer` to
 /// `geometry`, so growing the composite moves its destination with it
 fn transformed_bounds(
-    bounds: Rectangle<i32, Logical>,
-    outer: crate::layout::LayoutRect,
-    geometry: crate::layout::LayoutRect,
-) -> Rectangle<i32, Logical> {
-    if outer.size.0 <= 0 || outer.size.1 <= 0 {
-        return bounds;
-    }
-    let scale = f64::from(geometry.size.0) / f64::from(outer.size.0);
-    let map = |value: i32, from: i32, to: i32| {
-        (f64::from(to) + f64::from(value - from) * scale).round() as i32
+    bounds: Rectangle<i32, Physical>,
+    outer: LayoutRect,
+    geometry: LayoutRect,
+    output: SceneOutput<'_>,
+) -> Rectangle<i32, Physical> {
+    let physical_origin = |rect: LayoutRect| {
+        (Point::<i32, Logical>::from(rect.location) - output.geometry.loc)
+            .to_f64()
+            .to_physical(output.scale)
     };
-    let size = |value: i32| (f64::from(value) * scale).round() as i32;
-    Rectangle::new(
-        (
-            map(bounds.loc.x, outer.location.0, geometry.location.0),
-            map(bounds.loc.y, outer.location.1, geometry.location.1),
-        )
-            .into(),
-        (size(bounds.size.w), size(bounds.size.h)).into(),
-    )
+    let from = physical_origin(outer);
+    let to = physical_origin(geometry);
+    let scale = f64::from(geometry.size.0) / f64::from(outer.size.0);
+    let map =
+        |point: Point<i32, Physical>| (to + (point.to_f64() - from).upscale(scale)).to_i32_round();
+    Rectangle::from_extremities(map(bounds.loc), map(bounds.loc + bounds.size))
 }
 
 #[derive(Default)]
@@ -279,10 +251,7 @@ impl ClosingRenderCache {
                 key,
                 CachedCloseObject {
                     qualification,
-                    content: CloseContent::Window {
-                        texture,
-                        bounds: logical_bounds(bounds, output.geometry, output.scale),
-                    },
+                    content: CloseContent::Window { texture, bounds },
                 },
             );
         }
@@ -318,16 +287,12 @@ impl ClosingRenderCache {
             )
             .ok_or(CloseRenderError::Mapping);
         }
-        resize_texture_element(
-            renderer,
-            texture,
-            transformed_bounds(bounds, close.outer, close.geometry_outer),
-            close.alpha,
-            sweets_config::CornerRadius::default(),
-            output,
-            None,
-        )
-        .ok_or(CloseRenderError::Mapping)
+        let destination = transformed_bounds(bounds, close.outer, close.geometry_outer, output);
+        let buffer = TextureBuffer::from_texture(renderer, texture, 1, Transform::Normal, None);
+        pixel_texture(&buffer, bounds.size, destination, close.alpha, output.scale)
+            .and_then(|element| CropRenderElement::from_element(element, output.scale, destination))
+            .map(Into::into)
+            .ok_or(CloseRenderError::Mapping)
     }
 
     /// this renderer's `window_close` program, or `None` to draw the fade

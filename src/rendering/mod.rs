@@ -105,6 +105,7 @@ render_elements! {
     Surface=WaylandSurfaceRenderElement<GlesRenderer>,
     Blur=BlurRenderElement,
     FrozenTexture=RescaleRenderElement<TextureRenderElement<GlesTexture>>,
+    ClippedFrozenTexture=CropRenderElement<RescaleRenderElement<TextureRenderElement<GlesTexture>>>,
     RelocatedBlur=RelocateRenderElement<BlurRenderElement>,
     ClippedSurface=CropRenderElement<color::ColorSurfaceElement>,
     FullDamageClippedSurface=FullCommitDamage<CropRenderElement<color::ColorSurfaceElement>>,
@@ -1163,6 +1164,7 @@ impl OutputSceneRenderer {
                             .map(|node| {
                                 (
                                     node.surface.inner(),
+                                    node.physical_location,
                                     (matches!(surface.image, SceneViewImage::Contribute(_))
                                         && node.blur.is_some())
                                     .then_some(node.blur_source.as_ref())

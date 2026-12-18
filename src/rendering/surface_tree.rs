@@ -22,6 +22,7 @@ use crate::{color::description::ColorTarget, protocol::color_management::committ
 
 pub(super) struct SurfaceTreeNode {
     pub(super) surface: ColorSurfaceElement,
+    pub(super) physical_location: Point<f64, Physical>,
     pub(super) snapshot_alpha: Option<f32>,
     pub(super) blur: Option<blur::BlurRenderElement>,
     pub(super) blur_source: Option<crate::shell::SceneBlur>,
@@ -144,6 +145,7 @@ fn render_internal(
             });
             nodes.push(SurfaceTreeNode {
                 surface: element,
+                physical_location: location.physical,
                 snapshot_alpha,
                 blur: effect,
                 blur_source,

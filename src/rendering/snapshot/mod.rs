@@ -30,7 +30,7 @@ mod retained;
 mod space;
 
 use blur::CachedBlur;
-pub(super) use frozen::FrozenLayerImage;
+pub(super) use frozen::{FrozenLayerImage, pixel_texture};
 
 pub(super) use space::SnapshotOutputSpace;
 
@@ -455,7 +455,9 @@ impl ViewImageCache {
         let mut elements = vec![CachedRenderElement::Texture {
             client_buffer: None,
             buffer,
-            location: clip.loc.to_f64(),
+            location: (content.loc - space.geometry().loc)
+                .to_f64()
+                .to_physical(space.scale()),
             alpha: opacity.clamp(0.0, 1.0),
             src: Rectangle::from_size(Size::<f64, Logical>::from((
                 f64::from(texture_size.w),
@@ -484,7 +486,9 @@ impl ViewImageCache {
                     smithay::utils::Transform::Normal,
                     None,
                 ),
-                location: clip.loc.to_f64(),
+                location: (replacement.content.loc - replacement.space.geometry().loc)
+                    .to_f64()
+                    .to_physical(replacement.space.scale()),
                 alpha: replacement.opacity.clamp(0.0, 1.0),
                 src: Rectangle::from_size(Size::<f64, Logical>::from((
                     f64::from(texture_size.w),
@@ -623,6 +627,7 @@ impl SnapshotRefresh {
         elements: impl Iterator<
             Item = (
                 &'a WaylandSurfaceRenderElement<GlesRenderer>,
+                Point<f64, Physical>,
                 Option<&'a crate::shell::SceneBlur>,
                 Option<f32>,
             ),
@@ -637,11 +642,12 @@ impl SnapshotRefresh {
         self.retained.insert(owner);
         let mut cached = Vec::new();
         let mut separate_surfaces = false;
-        for (element, effect, alpha) in elements {
+        for (element, location, effect, alpha) in elements {
             separate_surfaces |= alpha.is_some();
             if let Some(surface) = CachedRenderElement::from_surface(
                 renderer,
                 element,
+                location,
                 space.scale(),
                 presentation.clip,
                 presentation.rounding,
@@ -797,6 +803,7 @@ impl CachedRenderElement {
     fn from_surface(
         renderer: &GlesRenderer,
         element: &WaylandSurfaceRenderElement<GlesRenderer>,
+        location: Point<f64, Physical>,
         output_scale: f64,
         clip: Rectangle<i32, Physical>,
         rounding: Option<(Rectangle<f64, Logical>, [f32; 4])>,
@@ -805,25 +812,36 @@ impl CachedRenderElement {
         let geometry = element.geometry(output_scale.into());
         let alpha = alpha.unwrap_or_else(|| element.alpha());
         match element.texture() {
-            WaylandSurfaceTexture::Texture(texture) => Some(Self::Texture {
-                // The imported texture alone cannot prevent client buffer reuse
-                client_buffer: Some(element.buffer().clone()),
-                buffer: TextureBuffer::from_texture(
-                    renderer,
-                    texture.clone(),
-                    buffer_scale(element, texture),
-                    element.transform(),
-                    None,
-                ),
-                location: geometry.loc.to_f64(),
-                alpha,
-                src: element.view().src,
-                size: element.view().dst,
-                clip,
-                rounding: rounding.map(|(shape, radius)| {
-                    (shape, radius, TextureRoundingMapping::from_surface(element))
-                }),
-            }),
+            WaylandSurfaceTexture::Texture(texture) => {
+                let scale = buffer_scale(element, texture);
+                let transform = element.transform();
+                let size = element.view().dst;
+                // TextureRenderElement applies the transform relative to its destination size
+                let src = element.src().to_logical(
+                    f64::from(scale),
+                    transform,
+                    &size.to_f64().to_buffer(f64::from(scale), transform),
+                );
+                Some(Self::Texture {
+                    // the imported texture alone cannot prevent client buffer reuse
+                    client_buffer: Some(element.buffer().clone()),
+                    buffer: TextureBuffer::from_texture(
+                        renderer,
+                        texture.clone(),
+                        scale,
+                        transform,
+                        None,
+                    ),
+                    location,
+                    alpha,
+                    src,
+                    size,
+                    clip,
+                    rounding: rounding.map(|(shape, radius)| {
+                        (shape, radius, TextureRoundingMapping::from_surface(element))
+                    }),
+                })
+            }
             WaylandSurfaceTexture::SolidColor(color) => Some(Self::Solid {
                 id: element.id().clone(),
                 commit: element.current_commit(),
@@ -869,17 +887,16 @@ impl CachedRenderElement {
                     && will_clip(&element, output_scale, *shape, *radius)
                     && let (Some(shader), _, _) = shaders(renderer)
                 {
-                    return Some(
-                        RoundedTextureRenderElement::from_snapshot(
-                            element,
-                            output_scale,
-                            *shape,
-                            *radius,
-                            *mapping,
-                            shader,
-                        )
-                        .into(),
+                    let rounded = RoundedTextureRenderElement::from_snapshot(
+                        element,
+                        output_scale,
+                        *shape,
+                        *radius,
+                        *mapping,
+                        shader,
                     );
+                    return CropRenderElement::from_element(rounded, output_scale, *clip)
+                        .map(Into::into);
                 }
                 CropRenderElement::from_element(element, output_scale, *clip).map(Into::into)
             }
