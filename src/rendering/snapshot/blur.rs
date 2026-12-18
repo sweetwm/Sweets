@@ -79,6 +79,7 @@ impl CachedBlur {
             target.scale(),
             self.optimized.as_ref(),
             None,
+            None,
         )
         .map(|element| {
             RelocateRenderElement::from_element(element, self.offset, Relocate::Relative).into()

@@ -141,6 +141,7 @@ fn render_internal(
                     output_scale,
                     optimized,
                     None,
+                    None,
                 )
             });
             nodes.push(SurfaceTreeNode {
