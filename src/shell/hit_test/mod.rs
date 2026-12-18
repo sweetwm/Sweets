@@ -166,11 +166,14 @@ impl SceneSurface {
         if self.exclusive_output && self.output_name != output_name {
             return false;
         }
-        self.visibility
-            .or(self.clip)
-            .map_or(self.output_name == output_name, |geometry| {
-                geometry.size.w > 0 && geometry.size.h > 0 && geometry.overlaps(output_geometry)
-            })
+        let visible = match (self.visibility, self.clip) {
+            (Some(geometry), Some(clip)) => geometry.intersection(clip),
+            (None, None) => return self.output_name == output_name,
+            (geometry, clip) => geometry.or(clip),
+        };
+        visible.is_some_and(|geometry| {
+            geometry.size.w > 0 && geometry.size.h > 0 && geometry.overlaps(output_geometry)
+        })
     }
 
     pub(crate) fn has_protocol_blur(&self) -> bool {
