@@ -6,14 +6,14 @@ use smithay::{
     backend::renderer::{element::Id, utils::CommitCounter},
     reexports::{
         wayland_protocols::ext::background_effect::v1::server::ext_background_effect_manager_v1::Capability,
-        wayland_server::{Resource, protocol::wl_surface::WlSurface},
+        wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
     },
     utils::{Logical, Rectangle},
     wayland::{
         background_effect::{BackgroundEffectSurfaceCachedState, ExtBackgroundEffectHandler},
         compositor::{
-            RegionAttributes, SurfaceData, TraversalAction, add_post_commit_hook, with_states,
-            with_surface_tree_downward,
+            Cacheable, RegionAttributes, SurfaceData, TraversalAction, add_post_commit_hook,
+            with_states, with_surface_tree_downward,
         },
     },
 };
@@ -29,12 +29,24 @@ pub(crate) struct CommittedBlurRegion {
     pub(crate) rects: Arc<Vec<Rectangle<i32, Logical>>>,
 }
 
+#[derive(Default)]
+struct BlurRegionChanged(bool);
+
+impl Cacheable for BlurRegionChanged {
+    fn commit(&mut self, _display: &DisplayHandle) -> Self {
+        std::mem::take(self)
+    }
+
+    fn merge_into(self, into: &mut Self, _display: &DisplayHandle) {
+        into.0 |= self.0;
+    }
+}
+
 #[derive(Debug)]
 struct ProcessedRegionData(Mutex<ProcessedRegionInner>);
 
 #[derive(Debug)]
 struct ProcessedRegionInner {
-    pending_dirty: bool,
     hook_registered: bool,
     current: ProcessedRegion,
     complexity_reported: bool,
@@ -46,7 +58,6 @@ struct ProcessedRegionInner {
 impl Default for ProcessedRegionData {
     fn default() -> Self {
         Self(Mutex::new(ProcessedRegionInner {
-            pending_dirty: false,
             hook_registered: false,
             current: ProcessedRegion::Unset,
             complexity_reported: false,
@@ -116,6 +127,7 @@ pub(crate) fn surface_tree_has_blur(surface: &WlSurface) -> bool {
 
 pub(super) fn mark_pending(surface: &WlSurface) {
     let register = with_states(surface, |states| {
+        states.cached_state.get::<BlurRegionChanged>().pending().0 = true;
         let data = states
             .data_map
             .get_or_insert_threadsafe(ProcessedRegionData::default);
@@ -123,7 +135,6 @@ pub(super) fn mark_pending(surface: &WlSurface) {
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        inner.pending_dirty = true;
         if inner.hook_registered {
             false
         } else {
@@ -134,6 +145,11 @@ pub(super) fn mark_pending(surface: &WlSurface) {
     if register {
         add_post_commit_hook::<State, _>(surface, |state, _display, surface| {
             let changed = with_states(surface, |states| {
+                // consume only the marker applied with this commit
+                if !std::mem::take(&mut states.cached_state.get::<BlurRegionChanged>().current().0)
+                {
+                    return false;
+                }
                 let Some(data) = states.data_map.get::<ProcessedRegionData>() else {
                     return false;
                 };
@@ -141,10 +157,6 @@ pub(super) fn mark_pending(surface: &WlSurface) {
                     .0
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
-                if !inner.pending_dirty {
-                    return false;
-                }
-                inner.pending_dirty = false;
                 let mut cached = states
                     .cached_state
                     .get::<BackgroundEffectSurfaceCachedState>();
