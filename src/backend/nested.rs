@@ -29,9 +29,9 @@ use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, OutputSceneRenderer,
-        SceneOutput, ViewImageCache, finish_capture_readback, output_geometry, render_capture,
-        take_presentation_feedback,
+        BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
+        OutputSceneRenderer, SceneOutput, ViewImageCache, finish_capture_readback, output_geometry,
+        render_capture, render_with_blur_fallback, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -448,7 +448,7 @@ impl NestedBackend {
             return Ok(NestedRenderStatus::default());
         }
         let geometry = output_geometry(self.output.current_location(), self.logical_size());
-        let (result, resize_failed, opening_failed, closing_failed) = {
+        let (states, damage, resize_failed, opening_failed, closing_failed) = {
             let (renderer, mut framebuffer) = self
                 .graphics
                 .bind()
@@ -472,14 +472,23 @@ impl NestedBackend {
             self.scene_renderer
                 .add_damage_overlay(&self.output, mode, &mut elements);
 
-            let result = self
-                .damage_tracker
-                .render_output(renderer, &mut framebuffer, 0, &elements, self.clear_color)
+            let (states, damage) =
+                render_with_blur_fallback(renderer, BlurPass::Display, |renderer, _| {
+                    self.damage_tracker
+                        .render_output(renderer, &mut framebuffer, 0, &elements, self.clear_color)
+                        .map(|result| (result.states, result.damage.cloned()))
+                })
                 .context("rendering the nested output")?;
             let resize_failed = self.scene_renderer.take_resize_failure();
             let opening_failed = self.scene_renderer.take_opening_failure();
             let closing_failed = self.scene_renderer.take_closing_failure();
-            (result, resize_failed, opening_failed, closing_failed)
+            (
+                states,
+                damage,
+                resize_failed,
+                opening_failed,
+                closing_failed,
+            )
         };
 
         let mut status = NestedRenderStatus {
@@ -491,16 +500,11 @@ impl NestedBackend {
                 .animation_snapshot_stats(&self.view_images),
             ..NestedRenderStatus::default()
         };
-        if let Some(damage) = result.damage {
-            let mut feedback = take_presentation_feedback(
-                &self.output,
-                surfaces,
-                cursor,
-                geometry,
-                &result.states,
-            );
+        if let Some(damage) = damage {
+            let mut feedback =
+                take_presentation_feedback(&self.output, surfaces, cursor, geometry, &states);
             self.graphics
-                .submit(Some(damage))
+                .submit(Some(&damage))
                 .context("submitting the nested output")?;
             self.scene_renderer.accept_resize_frame(
                 self.graphics.renderer(),
@@ -526,7 +530,7 @@ impl NestedBackend {
             status.submitted = true;
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(self.presentation_sequence);
-            status.states = Some(result.states);
+            status.states = Some(states);
             trace!(rectangles = damage.len(), "submitted nested output frame");
         } else {
             self.scene_renderer.accept_resize_frame(

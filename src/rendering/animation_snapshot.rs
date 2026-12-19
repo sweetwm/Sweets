@@ -752,19 +752,22 @@ where
         .bind(&mut texture)
         .snapshot_context("binding animation snapshot texture")?;
     let mut tracker = OutputDamageTracker::new(physical_clip.size, scale, Transform::Normal);
-    let result = tracker
-        .render_output(
-            renderer,
-            &mut framebuffer,
-            0,
-            &relocated,
-            Color32F::TRANSPARENT,
-        )
+    let (sync, drawn) =
+        super::render_with_blur_fallback(renderer, super::BlurPass::Snapshot, |renderer, _| {
+            tracker
+                .render_output(
+                    renderer,
+                    &mut framebuffer,
+                    0,
+                    &relocated,
+                    Color32F::TRANSPARENT,
+                )
+                .map(|result| (result.sync, result.damage.is_some()))
+        })
         .snapshot_context("rendering animation snapshot texture")?;
-    if result.damage.is_none() {
+    if !drawn {
         return Err(SnapshotRenderError::UndrawnTexture);
     }
-    let sync = result.sync;
     drop(framebuffer);
     Ok((texture, sync))
 }

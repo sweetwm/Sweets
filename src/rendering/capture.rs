@@ -147,11 +147,18 @@ pub(crate) fn render_capture(
             let mut framebuffer = renderer
                 .bind(&mut dmabuf)
                 .context("binding capture DMA-BUF")?;
-            let result = tracker
-                .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
-                .context("rendering capture DMA-BUF")?;
+            let sync = super::render_with_blur_fallback(
+                renderer,
+                super::BlurPass::Capture,
+                |renderer, _| {
+                    tracker
+                        .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
+                        .map(|result| result.sync)
+                },
+            )
+            .context("rendering capture DMA-BUF")?;
             Ok(CaptureOutcome::Captured {
-                sync: Some(result.sync),
+                sync: Some(sync),
                 readback: None,
             })
         }
@@ -164,9 +171,12 @@ pub(crate) fn render_capture(
             let mut framebuffer = renderer
                 .bind(&mut texture)
                 .context("binding capture texture")?;
-            tracker
-                .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
-                .context("rendering capture texture")?;
+            super::render_with_blur_fallback(renderer, super::BlurPass::Capture, |renderer, _| {
+                tracker
+                    .render_output(renderer, &mut framebuffer, 0, &elements, clear_color)
+                    .map(|_| ())
+            })
+            .context("rendering capture texture")?;
             let mapping = renderer
                 .copy_framebuffer(
                     &framebuffer,

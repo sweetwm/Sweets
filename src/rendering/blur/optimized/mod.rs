@@ -1,10 +1,8 @@
-use std::cell::RefCell;
-
 use smithay::{
     backend::renderer::{
-        FrameContext, Renderer, Texture,
+        Frame, FrameContext, Renderer,
         element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
-        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture, Uniform},
+        gles::{GlesError, GlesFrame, GlesRenderer, GlesTexture},
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
     utils::{Buffer, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
@@ -13,9 +11,8 @@ use smithay::{
 use crate::shell::SceneBlur;
 
 use super::{
-    alpha_mask::{PreparedAlphaMask, bind_texture},
-    geometry::BlurGeometry,
-    shaders::{BlurShaders, FinishSourceMapping, finish_uniforms},
+    alpha_mask::PreparedAlphaMask, failure::BlurDraw, finish::BlurFinishDraw,
+    geometry::BlurGeometry, shaders::BlurShaders,
 };
 
 mod cache;
@@ -37,13 +34,6 @@ pub(crate) struct OptimizedBlurRenderElement {
     context: smithay::backend::renderer::ContextId<GlesTexture>,
     output_name: String,
     alpha_mask: Option<PreparedAlphaMask>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct DrawFailure {
-    context: smithay::backend::renderer::ContextId<GlesTexture>,
-    commit: CommitCounter,
-    destination: Rectangle<i32, Physical>,
 }
 
 impl OptimizedBlurRenderElement {
@@ -71,15 +61,6 @@ impl OptimizedBlurRenderElement {
             output_name: blur.output_name.clone(),
             alpha_mask,
         }
-    }
-
-    fn local_damage(&self, damage: &[Rectangle<i32, Physical>]) -> Vec<Rectangle<i32, Physical>> {
-        damage
-            .iter()
-            .filter_map(|damage| {
-                damage.intersection(Rectangle::from_size(self.geometry.capture.size))
-            })
-            .collect()
     }
 }
 
@@ -142,7 +123,7 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
         dst: Rectangle<i32, Physical>,
         damage: &[Rectangle<i32, Physical>],
         opaque_regions: &[Rectangle<i32, Physical>],
-        cache: Option<&UserDataMap>,
+        _cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
         let context_matches = {
             let renderer = frame.renderer();
@@ -151,111 +132,31 @@ impl RenderElement<GlesRenderer> for OptimizedBlurRenderElement {
         if !context_matches {
             return Ok(());
         }
-        let failures =
-            cache.map(|cache| cache.get_or_insert(RefCell::<Option<DrawFailure>>::default));
-        let failure = DrawFailure {
-            context: self.context.clone(),
+        let draw = BlurDraw {
+            id: &self.id,
+            output: &self.output_name,
+            mode: sweets_config::BlurMode::Optimized,
             commit: self.commit,
-            destination: dst,
+            dst,
+            transform: frame.transformation(),
         };
-        if failures.is_some_and(|failures| {
-            failures
-                .try_borrow()
-                .is_ok_and(|current| current.as_ref() == Some(&failure))
-        }) {
+        if damage.is_empty() || draw.rejected(frame) {
             return Ok(());
         }
-        let damage = self.local_damage(damage);
-        if damage.is_empty() {
-            return Ok(());
-        }
-        let Some(source_mapping) =
-            FinishSourceMapping::for_draw(self.texture.size(), src, self.geometry.capture.size)
-        else {
-            return Ok(());
+        let finish = BlurFinishDraw {
+            geometry: &self.geometry,
+            texture: &self.texture,
+            program: &self.shaders.finish,
+            alpha_mask: self.alpha_mask.as_ref(),
+            finish: self.finish,
+            alpha: self.alpha,
         };
-        for mask in &self.geometry.masks {
-            let mask_damage = damage
-                .iter()
-                .filter_map(|damage| damage.intersection(*mask))
-                .collect::<Vec<_>>();
-            if mask_damage.is_empty() {
-                continue;
-            }
-            let clip = self.geometry.clip.unwrap_or(super::geometry::BlurClip {
-                rect: Rectangle::from_size(self.geometry.capture.size),
-                radius: [0.0; 4],
-            });
-            let mut uniforms = source_mapping.uniforms().to_vec();
-            uniforms.extend([
-                Uniform::new("shape_offset", (mask.loc.x as f32, mask.loc.y as f32)),
-                Uniform::new("shape_size", (mask.size.w as f32, mask.size.h as f32)),
-                Uniform::new(
-                    "corner_radius",
-                    self.geometry.drawing_radius(self.geometry.mask_radius),
-                ),
-                Uniform::new(
-                    "clip_offset",
-                    (clip.rect.loc.x as f32, clip.rect.loc.y as f32),
-                ),
-                Uniform::new(
-                    "clip_size",
-                    (clip.rect.size.w as f32, clip.rect.size.h as f32),
-                ),
-                Uniform::new("clip_radius", self.geometry.drawing_radius(clip.radius)),
-                Uniform::new("sweets_scale", 1.0_f32),
-                Uniform::new(
-                    "foreground_border_alpha",
-                    self.geometry.foreground_border_alpha,
-                ),
-            ]);
-            uniforms.extend(PreparedAlphaMask::uniforms(self.alpha_mask.as_ref()));
-            uniforms.extend(finish_uniforms(self.finish));
-            frame.override_default_tex_program(self.shaders.finish.clone(), uniforms);
-            if let Err(error) = bind_texture(frame, self.alpha_mask.as_ref()) {
-                frame.clear_tex_program_override();
-                return Err(error);
-            }
-            let result = frame.render_texture_from_to(
-                &self.texture,
-                src,
-                dst,
-                &mask_damage,
-                opaque_regions,
-                Transform::Normal,
-                self.alpha,
-                None,
-                &[],
-            );
-            let unbind = bind_texture(frame, None);
-            frame.clear_tex_program_override();
-            unbind?;
-            if let Err(error) = result {
-                let first = failures.is_none_or(|failures| {
-                    failures
-                        .try_borrow()
-                        .map_or(true, |current| current.as_ref() != Some(&failure))
-                });
-                if let Some(failures) = failures
-                    && let Ok(mut current) = failures.try_borrow_mut()
-                {
-                    *current = Some(failure.clone());
-                }
-                if first {
-                    tracing::warn!(
-                        output = self.output_name,
-                        %error,
-                        "disabled one optimized-blur sample until its visual state changes"
-                    );
-                }
-                return Ok(());
-            }
+        if let Err(error) = finish.draw(frame, src, dst, damage, opaque_regions) {
+            draw.fail(frame);
+            tracing::warn!(output = self.output_name, %error, "omitted optimized blur after final draw failed");
+            return Err(error);
         }
-        if let Some(failures) = failures
-            && let Ok(mut current) = failures.try_borrow_mut()
-        {
-            *current = None;
-        }
+        draw.succeeded(frame);
         Ok(())
     }
 
