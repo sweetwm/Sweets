@@ -1,6 +1,8 @@
 mod alpha_mask;
 mod capture;
 mod element;
+mod failure;
+mod finish;
 mod geometry;
 mod optimized;
 mod parameters;
@@ -11,6 +13,7 @@ use smithay::backend::renderer::{element::render_elements, gles::GlesRenderer};
 
 pub(crate) use alpha_mask::AlphaMaskCache;
 pub(super) use alpha_mask::RetainedAlphaMask;
+pub(crate) use failure::{BlurPass, render_with_blur_fallback};
 pub(crate) use optimized::{
     OptimizedBlurCache, OptimizedBlurStats, PreparedBackdrop, PreparedOptimizedBlur,
 };

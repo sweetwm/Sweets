@@ -70,7 +70,9 @@ mod wallpaper;
 use animation_snapshot::AnimationSnapshotCache;
 pub(crate) use animation_snapshot::AnimationSnapshotStats;
 use blur::{AlphaMaskCache, BlurRenderElement, OptimizedBlurCache};
-pub(crate) use blur::{MAX_EXPANDED_RADIUS, OptimizedBlurStats};
+pub(crate) use blur::{
+    BlurPass, MAX_EXPANDED_RADIUS, OptimizedBlurStats, render_with_blur_fallback,
+};
 pub(crate) use capture::{
     CaptureRenderContext, CaptureRenderError, capture_display_frame, finish_capture_readback,
     render_capture,

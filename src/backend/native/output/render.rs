@@ -28,9 +28,9 @@ use crate::{
     capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
     frame::PlaneAssignment,
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, SceneOutput,
-        SceneRenderElement, ViewImageCache, capture_display_frame, color::HdrFrame,
-        output_geometry, render_capture, take_presentation_feedback,
+        BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
+        SceneOutput, SceneRenderElement, ViewImageCache, capture_display_frame, color::HdrFrame,
+        output_geometry, render_capture, render_with_blur_fallback, take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -216,10 +216,11 @@ impl NativeOutput {
             None => (None, None),
         };
         let scanout = encoded.as_deref().unwrap_or(&elements);
-        let mut frame = self
-            .compositor
-            .render_frame(renderer, scanout, self.clear_color, policy.frame_flags())
-            .map_err(|source| ScanoutError::Render(Box::new(source)))?;
+        let mut frame = render_with_blur_fallback(renderer, BlurPass::Display, |renderer, _| {
+            self.compositor
+                .render_frame(renderer, scanout, self.clear_color, policy.frame_flags())
+        })
+        .map_err(|source| ScanoutError::Render(Box::new(source)))?;
         let render_time = render_started.elapsed();
         if let Some(mut states) = scene_states {
             // feedback follows the scene and the encoded cursor; KMS diagnostics stay on the final frame

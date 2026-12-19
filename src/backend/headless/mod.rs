@@ -27,10 +27,11 @@ use crate::{
     capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
     desktop::OutputPlacement,
     rendering::{
-        CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode, OutputSceneRenderer,
-        SceneOutput, ViewImageCache,
+        BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
+        OutputSceneRenderer, SceneOutput, ViewImageCache,
         color::{HdrComposition, HdrFrame, HdrOutputSpace},
-        finish_capture_readback, output_geometry, render_capture, take_presentation_feedback,
+        finish_capture_readback, output_geometry, render_capture, render_with_blur_fallback,
+        take_presentation_feedback,
     },
     shell::SceneElement,
 };
@@ -601,31 +602,23 @@ impl HeadlessBackend {
             .bind(&mut output.target)
             .context("binding the headless output target")?;
         let tracker = &mut output.damage_tracker;
-        let result = match &hdr {
-            Some((scanout, _)) => tracker.render_output(
-                &mut self.renderer,
-                &mut framebuffer,
-                0,
-                scanout,
-                output.scene_renderer.background_clear_color(),
-            ),
-            None => tracker.render_output(
-                &mut self.renderer,
-                &mut framebuffer,
-                0,
-                &elements,
-                output.scene_renderer.background_clear_color(),
-            ),
-        }
-        .context("rendering the headless output")?;
+        let scanout = hdr.as_ref().map_or(&elements, |(scanout, _)| scanout);
+        let clear = output.scene_renderer.background_clear_color();
+        let (rendered_states, damage_rectangles) =
+            render_with_blur_fallback(&mut self.renderer, BlurPass::Display, |renderer, _| {
+                tracker
+                    .render_output(renderer, &mut framebuffer, 0, scanout, clear)
+                    .map(|result| (result.states, result.damage.map(Vec::len)))
+            })
+            .context("rendering the headless output")?;
         drop(framebuffer);
         // feedback follows the scene and the encoded cursor drawn above it
         let states = match hdr {
             Some((_, mut states)) => {
-                states.states.extend(result.states.states);
+                states.states.extend(rendered_states.states);
                 states
             }
-            None => result.states,
+            None => rendered_states,
         };
 
         let mut status = HeadlessRenderStatus {
@@ -644,7 +637,7 @@ impl HeadlessBackend {
         output
             .scene_renderer
             .accept_opening_frame(&self.renderer, &self.view_images, &name);
-        if let Some(damage) = result.damage {
+        if let Some(damage_rectangles) = damage_rectangles {
             let mut feedback =
                 take_presentation_feedback(&output.output, surfaces, cursor, geometry, &states);
             output.presentation_sequence = output.presentation_sequence.wrapping_add(1);
@@ -662,7 +655,7 @@ impl HeadlessBackend {
             status.presented_at = Some(presented_at.into());
             status.presentation_sequence = Some(output.presentation_sequence);
             status.states = Some(states);
-            trace!(output = %name, rectangles = damage.len(), "rendered headless output frame");
+            trace!(output = %name, rectangles = damage_rectangles, "rendered headless output frame");
         }
         status.secure_presented = mode == DisplayMode::Secure && output.presented_secure;
         Ok(status)

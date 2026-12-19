@@ -8,7 +8,7 @@ use smithay::{
                 Kind, RenderElement, RenderElementStates,
                 texture::{TextureRenderBuffer, TextureRenderElement},
             },
-            gles::{GlesRenderer, GlesTexture},
+            gles::{GlesError, GlesRenderer, GlesTexture},
         },
     },
     utils::{Buffer, Physical, Rectangle, Size, Transform},
@@ -133,28 +133,42 @@ impl HdrComposition {
             let mut target = renderer
                 .bind(texture)
                 .snapshot_context("binding the HDR FP16 scene")?;
-            let result = self
-                .damage
-                .render_output(renderer, &mut target, age, elements, clear)
-                .snapshot_context("rendering the HDR FP16 scene")?;
-            // a new reference white changes every encoded pixel, even with no scene damage
-            let damage: Vec<Rectangle<i32, Buffer>> = if reencode {
-                vec![Rectangle::from_size((size.w, size.h).into())]
-            } else {
-                result
-                    .damage
-                    .into_iter()
-                    .flatten()
-                    .map(|rect| {
-                        Rectangle::new(
-                            (rect.loc.x, rect.loc.y).into(),
-                            (rect.size.w, rect.size.h).into(),
-                        )
-                    })
-                    .collect()
-            };
+            let (states, damage) = crate::rendering::render_with_blur_fallback(
+                renderer,
+                crate::rendering::BlurPass::Display,
+                |renderer, repaint| {
+                    let result = self.damage.render_output(
+                        renderer,
+                        &mut target,
+                        if repaint { 0 } else { age },
+                        elements,
+                        clear,
+                    )?;
+                    // A new reference white changes every encoded pixel.
+                    let damage: Vec<Rectangle<i32, Buffer>> = if reencode {
+                        vec![Rectangle::from_size((size.w, size.h).into())]
+                    } else {
+                        result
+                            .damage
+                            .into_iter()
+                            .flatten()
+                            .map(|rect| {
+                                Rectangle::new(
+                                    (rect.loc.x, rect.loc.y).into(),
+                                    (rect.size.w, rect.size.h).into(),
+                                )
+                            })
+                            .collect()
+                    };
+                    Ok::<_, smithay::backend::renderer::damage::Error<GlesError>>((
+                        result.states,
+                        damage,
+                    ))
+                },
+            )
+            .snapshot_context("rendering the HDR FP16 scene")?;
             // the encode pass runs on the same context, so GL order covers the scene fence
-            scene = Some(result.states);
+            scene = Some(states);
             Ok(damage)
         });
         if let Err(error) = rendered {
