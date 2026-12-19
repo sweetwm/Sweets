@@ -424,15 +424,7 @@ impl ViewImageCache {
                 (content.loc - space.geometry().loc).to_f64(),
                 content.size.to_f64(),
             );
-            let mapping = TextureRoundingMapping {
-                buffer_size: (texture_size.w, texture_size.h).into(),
-                view_src: Rectangle::from_size(Size::<f64, Logical>::from((
-                    f64::from(texture_size.w),
-                    f64::from(texture_size.h),
-                ))),
-                transform: smithay::utils::Transform::Normal,
-                y_inverted: false,
-            };
+            let mapping = TextureRoundingMapping::full(false);
             (shape, fitted_radius(radius, shape.size), mapping)
         });
         let buffer = TextureBuffer::from_texture(

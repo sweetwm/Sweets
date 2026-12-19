@@ -118,12 +118,7 @@ impl OutputSceneRenderer {
                 Kind::Unspecified,
             )
         };
-        let mapping = TextureRoundingMapping {
-            buffer_size: size,
-            view_src: Rectangle::from_size(size.to_f64()),
-            transform: Transform::Normal,
-            y_inverted: source.texture.is_y_inverted(),
-        };
+        let mapping = TextureRoundingMapping::full(source.texture.is_y_inverted());
         let rounded = RoundedTextureRenderElement::from_snapshot(
             element,
             output.scale,

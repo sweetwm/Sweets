@@ -770,15 +770,7 @@ pub(super) fn resize_texture_element(
     let (Some(shader), _, _) = shaders(renderer) else {
         return None;
     };
-    let mapping = TextureRoundingMapping {
-        buffer_size: (texture_size.w, texture_size.h).into(),
-        view_src: Rectangle::from_size(Size::<f64, Logical>::from((
-            f64::from(texture_size.w),
-            f64::from(texture_size.h),
-        ))),
-        transform: Transform::Normal,
-        y_inverted: false,
-    };
+    let mapping = TextureRoundingMapping::full(false);
     let rounded = RoundedTextureRenderElement::from_snapshot(
         element,
         output.scale,
