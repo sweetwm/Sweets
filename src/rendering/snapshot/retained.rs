@@ -131,12 +131,7 @@ impl CachedRenderElement {
             *src = source;
             *client_buffer = None;
             if let Some((_, _, mapping)) = rounding {
-                *mapping = TextureRoundingMapping {
-                    buffer_size: texture_size.to_logical(1, Transform::Normal),
-                    view_src: source,
-                    transform: Transform::Normal,
-                    y_inverted: false,
-                };
+                *mapping = TextureRoundingMapping::full(false);
             }
         }
         Ok(true)
