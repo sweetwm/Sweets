@@ -76,7 +76,7 @@ fn display_frame_reuse_eligible(
     source_size: Size<i32, Buffer>,
     target_is_dmabuf: bool,
 ) -> bool {
-    matches!(target.source, crate::capture::CaptureSource::Output)
+    matches!(target.source, crate::capture::CaptureSource::Output { .. })
         && target.transform == Transform::Normal
         && target.region_location == (0, 0).into()
         && (target.buffer_size.w, target.buffer_size.h) == (source_size.w, source_size.h)

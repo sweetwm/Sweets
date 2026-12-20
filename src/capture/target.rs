@@ -2,7 +2,7 @@ use std::hash::{Hash, Hasher};
 
 use smithay::{
     backend::allocator::Fourcc,
-    output::Output,
+    output::{Output, WeakOutput},
     reexports::wayland_server::protocol::wl_shm,
     utils::{Logical, Physical, Point, Rectangle, Size, Transform},
 };
@@ -13,9 +13,12 @@ use super::{CAPTURE_BYTES_PER_PIXEL, CaptureError, MAX_CAPTURE_AREA};
 
 type RegionGeometry = (Size<i32, Physical>, Point<i32, Physical>);
 
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum CaptureSource {
-    Output,
+    Output {
+        output: WeakOutput,
+        mode_size: (i32, i32),
+    },
     View(ViewId),
 }
 
@@ -57,7 +60,13 @@ impl Hash for CaptureTarget {
 impl CaptureTarget {
     pub(crate) fn full(output: &Output, include_cursor: bool) -> Result<Self, CaptureError> {
         let mode = output.current_mode().ok_or(CaptureError::MissingMode)?;
-        Self::validated(output, mode.size, Point::from((0, 0)), include_cursor)
+        Self::validated(
+            output,
+            mode.size,
+            mode.size,
+            Point::from((0, 0)),
+            include_cursor,
+        )
     }
 
     pub(crate) fn region(
@@ -73,7 +82,13 @@ impl CaptureTarget {
             transform,
             requested,
         )?;
-        Self::validated(output, buffer_size, region_location, include_cursor)
+        Self::validated(
+            output,
+            mode.size,
+            buffer_size,
+            region_location,
+            include_cursor,
+        )
     }
 
     pub(crate) fn view(
@@ -106,6 +121,7 @@ impl CaptureTarget {
 
     fn validated(
         output: &Output,
+        mode_size: Size<i32, Physical>,
         buffer_size: Size<i32, Physical>,
         region_location: Point<i32, Physical>,
         include_cursor: bool,
@@ -114,7 +130,10 @@ impl CaptureTarget {
         let scale = output.current_scale().fractional_scale();
         let scale_units = scale_units(scale)?;
         Ok(Self {
-            source: CaptureSource::Output,
+            source: CaptureSource::Output {
+                output: output.downgrade(),
+                mode_size: (mode_size.w, mode_size.h),
+            },
             output_name: output.name(),
             buffer_size,
             region_location,
@@ -124,6 +143,22 @@ impl CaptureTarget {
             format: CaptureFormat::Xrgb8888,
             view_logical_size: None,
         })
+    }
+
+    pub(crate) fn matches_output(&self, output: &Output) -> bool {
+        let CaptureSource::Output {
+            output: negotiated_output,
+            mode_size,
+        } = &self.source
+        else {
+            return false;
+        };
+        negotiated_output == output
+            && output.current_transform() == self.transform
+            && scale_units(output.current_scale().fractional_scale()) == Ok(self.scale_units)
+            && output
+                .current_mode()
+                .is_some_and(|mode| (mode.size.w, mode.size.h) == *mode_size)
     }
 
     pub(crate) fn byte_len(&self) -> u64 {
@@ -136,7 +171,7 @@ impl CaptureTarget {
 
     pub(crate) fn view_id(&self) -> Option<ViewId> {
         match self.source {
-            CaptureSource::Output => None,
+            CaptureSource::Output { .. } => None,
             CaptureSource::View(view_id) => Some(view_id),
         }
     }
@@ -161,7 +196,7 @@ impl CaptureTarget {
 
     pub(crate) fn clear_color(&self, output_clear_color: [f32; 4]) -> [f32; 4] {
         match self.source {
-            CaptureSource::Output => output_clear_color,
+            CaptureSource::Output { .. } => output_clear_color,
             CaptureSource::View(_) => [0.0, 0.0, 0.0, 0.0],
         }
     }
@@ -223,9 +258,51 @@ fn capture_region_geometry(
 
 #[cfg(test)]
 mod tests {
-    use smithay::utils::{Logical, Physical, Rectangle, Size, Transform};
+    use smithay::{
+        output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
+        utils::{Logical, Physical, Rectangle, Size, Transform},
+    };
 
-    use super::{CaptureError, capture_byte_len, capture_region_geometry, scale_units};
+    use super::{
+        CaptureError, CaptureTarget, capture_byte_len, capture_region_geometry, scale_units,
+    };
+
+    #[test]
+    fn a_queued_region_requires_the_same_output_and_pixel_geometry() {
+        let output = Output::new(
+            "capture".into(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: "test".into(),
+                model: "test".into(),
+                serial_number: String::new(),
+            },
+        );
+        let mode = Mode {
+            size: (400, 240).into(),
+            refresh: 60_000,
+        };
+        output.change_current_state(Some(mode), None, None, None);
+        let region = Rectangle::new((20, 25).into(), (100, 60).into());
+        let target = CaptureTarget::region(&output, region, false).expect("valid capture region");
+        assert!(target.matches_output(&output));
+
+        let replacement = Output::new(output.name(), output.physical_properties());
+        replacement.change_current_state(Some(mode), None, None, None);
+        assert!(!target.matches_output(&replacement));
+
+        let smaller = Mode {
+            size: (320, 240).into(),
+            ..mode
+        };
+        output.change_current_state(Some(smaller), None, None, None);
+        assert!(!target.matches_output(&output));
+        output.change_current_state(Some(mode), None, Some(Scale::Fractional(1.5)), None);
+        assert!(!target.matches_output(&output));
+        output.change_current_state(None, Some(Transform::_90), Some(Scale::Integer(1)), None);
+        assert!(!target.matches_output(&output));
+    }
 
     #[test]
     fn capture_regions_convert_fractional_scale_and_every_transform() {

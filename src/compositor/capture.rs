@@ -201,6 +201,15 @@ impl State {
         // No client dispatch occurs before this batch's submissions finish.
         let mut batch = BatchReadbacks::default();
         for request in requests {
+            if request.target.view_id().is_none() && !self.capture_target_available(&request.target)
+            {
+                debug!(
+                    output = request.target.output_name,
+                    "discarded a capture with obsolete output geometry"
+                );
+                request.fail(true);
+                continue;
+            }
             if swap_incomplete && request.target.view_id().is_none() {
                 debug!(
                     output = request.target.output_name,
