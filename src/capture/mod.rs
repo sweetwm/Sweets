@@ -113,6 +113,10 @@ impl CaptureEngine {
         &mut tracked.1
     }
 
+    pub(crate) fn reset_stream_damage(&mut self, stream: u64) {
+        self.trackers.remove(&stream);
+    }
+
     pub(crate) fn retain_outputs(&mut self, names: &[String]) {
         self.trackers
             .retain(|_, (target, _)| names.contains(&target.output_name));
