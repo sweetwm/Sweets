@@ -10,7 +10,7 @@ pub(crate) const ACQUIRE_WAIT_LIMIT: usize = 256;
 pub(super) const CLIENT_ACQUIRE_WAIT_LIMIT: usize = 64;
 
 pub(super) type AcquireRegistrar =
-    Box<dyn FnMut(DrmSyncPointSource, Client, u64) -> Result<RegistrationToken, String>>;
+    Box<dyn FnMut(DrmSyncPointSource, u64) -> Result<RegistrationToken, String>>;
 pub(super) type AcquireCanceller = Box<dyn FnMut(RegistrationToken)>;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -25,7 +25,7 @@ pub(crate) struct ExplicitSyncSnapshot {
 }
 
 pub(super) struct AcquireWait {
-    pub(super) client: ClientId,
+    pub(super) client: Client,
     pub(super) surface: Weak<WlSurface>,
     pub(super) registration: RegistrationToken,
 }
@@ -38,6 +38,7 @@ pub(crate) struct ExplicitSyncState {
     pub(super) import_device_id: Option<u64>,
     pub(super) waits: HashMap<u64, AcquireWait>,
     pub(super) waits_per_client: HashMap<ClientId, usize>,
+    pub(super) cancelled_clients: Vec<Client>,
     pub(super) next_wait_id: u64,
     pub(super) waits_registered: u64,
     pub(super) waits_completed: u64,
@@ -54,6 +55,7 @@ impl ExplicitSyncState {
             import_device_id: None,
             waits: HashMap::new(),
             waits_per_client: HashMap::new(),
+            cancelled_clients: Vec::new(),
             next_wait_id: 1,
             waits_registered: 0,
             waits_completed: 0,
@@ -75,10 +77,11 @@ impl ExplicitSyncState {
 
     pub(super) fn remove_wait(&mut self, wait_id: u64) -> Option<AcquireWait> {
         let wait = self.waits.remove(&wait_id)?;
-        if let Some(count) = self.waits_per_client.get_mut(&wait.client) {
+        let client_id = wait.client.id();
+        if let Some(count) = self.waits_per_client.get_mut(&client_id) {
             *count -= 1;
             if *count == 0 {
-                self.waits_per_client.remove(&wait.client);
+                self.waits_per_client.remove(&client_id);
             }
         }
         Some(wait)
