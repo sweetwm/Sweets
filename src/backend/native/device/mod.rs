@@ -30,7 +30,9 @@ use tracing::{info, warn};
 use super::{NativeBackendError, error::ScanoutError, output::NativeOutput};
 use super::{gpu::NativeGpu, output::OutputRenderResult};
 use crate::{
-    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    capture::{
+        CaptureBuffer, CaptureDamageTracker, CaptureDmaConfig, CaptureOutcome, CaptureTarget,
+    },
     rendering::{CaptureRenderError, CursorSnapshot, finish_capture_readback},
     shell::SceneElement,
 };
@@ -234,7 +236,7 @@ impl NativeDrmDevice {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         let Some(output) = self
             .outputs

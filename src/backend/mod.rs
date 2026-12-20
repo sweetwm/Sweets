@@ -22,7 +22,9 @@ use crate::desktop::{
     OutputPlacement, OutputPlacementError, OutputPlacementInput, resolve_output_placements,
 };
 use crate::{
-    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    capture::{
+        CaptureBuffer, CaptureDamageTracker, CaptureDmaConfig, CaptureOutcome, CaptureTarget,
+    },
     rendering::{CaptureRenderError, CursorSnapshot},
 };
 
@@ -652,7 +654,7 @@ impl Backend {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         match self {
             Self::Headless(backend) => backend

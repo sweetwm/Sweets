@@ -19,7 +19,7 @@ use super::{
     ViewImageCache,
 };
 use crate::{
-    capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
+    capture::{CaptureBuffer, CaptureDamageTracker, CaptureOutcome, CaptureTarget},
     shell::{ProjectionRole, SceneElement},
 };
 
@@ -89,7 +89,7 @@ pub(crate) fn render_capture(
     context: CaptureRenderContext<'_>,
     target: &CaptureTarget,
     buffer: &CaptureBuffer,
-    damage_tracker: Option<&mut OutputDamageTracker>,
+    damage_tracker: Option<&mut CaptureDamageTracker>,
 ) -> Result<CaptureOutcome, CaptureRenderError> {
     let output = SceneOutput {
         geometry: context.output_geometry,
@@ -130,18 +130,17 @@ pub(crate) fn render_capture(
         .map(|element| RelocateRenderElement::from_element(element, offset, Relocate::Relative))
         .collect::<Vec<RelocateRenderElement<SceneRenderElement>>>();
 
-    if let Some(tracker) = damage_tracker {
-        let (damage, _) = tracker
-            .damage_output(1, &elements)
-            .context("calculating capture damage")?;
-        if damage.is_none() {
-            return Ok(CaptureOutcome::NoDamage);
-        }
+    let clear_color = target.clear_color(context.clear_color);
+    if let Some(tracker) = damage_tracker
+        && !tracker
+            .has_damage(&elements, clear_color)
+            .context("calculating capture damage")?
+    {
+        return Ok(CaptureOutcome::NoDamage);
     }
 
     let mut tracker =
         OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform);
-    let clear_color = target.clear_color(context.clear_color);
     match buffer.dmabuf() {
         Some(mut dmabuf) => {
             let mut framebuffer = renderer

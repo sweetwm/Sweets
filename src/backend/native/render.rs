@@ -14,7 +14,9 @@ use super::{
     output::{FrameCompletion, OutputRenderState, RenderOutcome},
 };
 use crate::{
-    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    capture::{
+        CaptureBuffer, CaptureDamageTracker, CaptureDmaConfig, CaptureOutcome, CaptureTarget,
+    },
     rendering::CaptureRenderError,
 };
 use crate::{rendering::CursorSnapshot, shell::SceneElement};
@@ -331,7 +333,7 @@ impl NativeBackend {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        mut damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        mut damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<Option<CaptureOutcome>, CaptureRenderError> {
         for device in self.devices.values_mut() {
             if !device

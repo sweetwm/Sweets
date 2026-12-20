@@ -26,7 +26,9 @@ use smithay::{
 use tracing::{debug, trace, warn};
 
 use crate::{
-    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    capture::{
+        CaptureBuffer, CaptureDamageTracker, CaptureDmaConfig, CaptureOutcome, CaptureTarget,
+    },
     desktop::{OutputPlacement, OutputPlacementInput},
     rendering::{
         BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
@@ -383,7 +385,7 @@ impl NestedBackend {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut smithay::backend::renderer::damage::OutputDamageTracker>,
+        damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
         let geometry = target
             .view_logical_size()
