@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use smithay::{
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
+    reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Point, Rectangle, Size},
     wayland::{
         xwayland_keyboard_grab::{XWaylandKeyboardGrab, XWaylandKeyboardGrabHandler},
@@ -160,7 +160,9 @@ impl State {
     }
 
     pub(crate) fn associate_legacy_x11_commit(&mut self, root: &WlSurface) {
-        let surface_id = root.id().protocol_id();
+        let Some(surface_id) = legacy_commit_surface_id(self.xwayland_client.as_ref(), root) else {
+            return;
+        };
         for surface in self
             .shell
             .pending_legacy_x11_for_commit(surface_id, Instant::now())
@@ -499,6 +501,12 @@ impl State {
     }
 }
 
+fn legacy_commit_surface_id(xwayland_client: Option<&Client>, surface: &WlSurface) -> Option<u32> {
+    let client = xwayland_client?;
+    // Wayland object numbers are local to the client that owns the surface.
+    (surface.client().as_ref() == Some(client)).then(|| surface.id().protocol_id())
+}
+
 impl XWaylandShellHandler for State {
     fn xwayland_shell_state(&mut self) -> &mut XWaylandShellState {
         self.xwayland_shell_state_mut()
@@ -592,5 +600,60 @@ impl State {
             keyboard.unset_grab(self);
         }
         debug!("cancelled X11 keyboard grab");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{os::unix::net::UnixStream, sync::Arc};
+
+    use smithay::reexports::wayland_server::{
+        Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
+        protocol::wl_surface::{self, WlSurface},
+    };
+
+    use super::legacy_commit_surface_id;
+
+    struct TestDisplay;
+
+    impl Dispatch<WlSurface, ()> for TestDisplay {
+        fn request(
+            _: &mut Self,
+            _: &Client,
+            _: &WlSurface,
+            _: wl_surface::Request,
+            _: &(),
+            _: &DisplayHandle,
+            _: &mut DataInit<'_, Self>,
+        ) {
+        }
+    }
+
+    #[test]
+    fn legacy_commit_surface_id_requires_the_current_xwayland_client() {
+        let display = Display::<TestDisplay>::new().expect("private Wayland display");
+        let mut handle = display.handle();
+        let (first_socket, _first_peer) = UnixStream::pair().expect("first socket pair");
+        let (second_socket, _second_peer) = UnixStream::pair().expect("second socket pair");
+        let first = handle
+            .insert_client(first_socket, Arc::new(()))
+            .expect("first client");
+        let second = handle
+            .insert_client(second_socket, Arc::new(()))
+            .expect("second client");
+        let surface = first
+            .create_resource::<WlSurface, _, TestDisplay>(&handle, 1, ())
+            .expect("first client's surface");
+        let other = second
+            .create_resource::<WlSurface, _, TestDisplay>(&handle, 1, ())
+            .expect("second client's surface");
+        let id = surface.id().protocol_id();
+
+        assert_eq!(other.id().protocol_id(), id);
+        assert_eq!(legacy_commit_surface_id(Some(&first), &surface), Some(id));
+        assert_eq!(legacy_commit_surface_id(Some(&first), &other), None);
+        assert_eq!(legacy_commit_surface_id(Some(&second), &surface), None);
+        assert_eq!(legacy_commit_surface_id(Some(&second), &other), Some(id));
+        assert_eq!(legacy_commit_surface_id(None, &surface), None);
     }
 }
