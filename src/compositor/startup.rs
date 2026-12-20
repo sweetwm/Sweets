@@ -132,10 +132,10 @@ impl Runtime {
         let explicit_sync_handle = event_loop.handle();
         let explicit_sync_cancel_handle = explicit_sync_handle.clone();
         compositor.set_explicit_sync_event_loop(
-            move |source, client, wait_id| {
+            move |source, wait_id| {
                 explicit_sync_handle
                     .insert_source(source, move |_, _, state: &mut State| {
-                        state.explicit_sync_acquire_ready(wait_id, &client);
+                        state.explicit_sync_acquire_ready(wait_id);
                         Ok(())
                     })
                     .map_err(|error| error.to_string())

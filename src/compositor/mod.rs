@@ -961,6 +961,8 @@ impl State {
         display
             .dispatch_clients(self)
             .context("dispatching Wayland clients")?;
+        // applying a surviving surface must wait until the destruction callback returns
+        self.release_cancelled_explicit_sync_waits();
         self.expire_scratchpad_launches(std::time::Instant::now());
         self.handle_pending_xwayland_failure(loop_handle);
         self.dispatch_x11_selection_transfers();

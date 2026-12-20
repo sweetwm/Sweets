@@ -2,10 +2,12 @@ use calloop::RegistrationToken;
 use smithay::{
     backend::drm::DrmDeviceFd,
     reexports::wayland_server::{
-        Client, Resource, backend::protocol::ProtocolError, protocol::wl_surface::WlSurface,
+        Client, Resource, Weak, backend::protocol::ProtocolError, protocol::wl_surface::WlSurface,
     },
     wayland::{
-        compositor::{BufferAssignment, SurfaceAttributes, add_blocker, with_states},
+        compositor::{
+            Blocker, BlockerState, BufferAssignment, SurfaceAttributes, add_blocker, with_states,
+        },
         dmabuf::get_dmabuf,
         drm_syncobj::{
             DrmSyncPoint, DrmSyncPointSource, DrmSyncobjCachedState, DrmSyncobjHandler,
@@ -20,6 +22,22 @@ use super::super::{State, client::compositor_state_for_client, security};
 mod ledger;
 pub(crate) use ledger::ExplicitSyncState;
 use ledger::{ACQUIRE_WAIT_LIMIT, AcquireWait, CLIENT_ACQUIRE_WAIT_LIMIT, ExplicitSyncSnapshot};
+
+struct SurfaceAcquireBlocker<B> {
+    surface: Weak<WlSurface>,
+    acquire: B,
+}
+
+impl<B: Blocker> Blocker for SurfaceAcquireBlocker<B> {
+    fn state(&self) -> BlockerState {
+        if self.surface.is_alive() {
+            self.acquire.state()
+        } else {
+            // Smithay skips this surface on apply. The other surfaces can still commit
+            BlockerState::Released
+        }
+    }
+}
 
 fn pending_acquire_point(surface: &WlSurface) -> Option<DrmSyncPoint> {
     with_states(surface, |states| {
@@ -49,7 +67,7 @@ fn pending_acquire_point(surface: &WlSurface) -> Option<DrmSyncPoint> {
 impl State {
     pub(crate) fn set_explicit_sync_event_loop<F, C>(&mut self, registrar: F, canceller: C)
     where
-        F: FnMut(DrmSyncPointSource, Client, u64) -> Result<RegistrationToken, String> + 'static,
+        F: FnMut(DrmSyncPointSource, u64) -> Result<RegistrationToken, String> + 'static,
         C: FnMut(RegistrationToken) + 'static,
     {
         self.explicit_sync.registrar = Some(Box::new(registrar));
@@ -121,7 +139,7 @@ impl State {
             );
             return;
         };
-        let registration = match registrar(source, client.clone(), wait_id) {
+        let registration = match registrar(source, wait_id) {
             Ok(registration) => registration,
             Err(error) => {
                 warn!(%error, "could not register explicit-sync acquire source");
@@ -133,12 +151,19 @@ impl State {
                 return;
             }
         };
-        add_blocker(surface, blocker);
+        let weak = surface.downgrade();
+        add_blocker(
+            surface,
+            SurfaceAcquireBlocker {
+                surface: weak.clone(),
+                acquire: blocker,
+            },
+        );
         self.explicit_sync.waits.insert(
             wait_id,
             AcquireWait {
-                client: client_id.clone(),
-                surface: surface.downgrade(),
+                client,
+                surface: weak,
                 registration,
             },
         );
@@ -164,13 +189,13 @@ impl State {
         );
     }
 
-    pub(crate) fn explicit_sync_acquire_ready(&mut self, wait_id: u64, client: &Client) {
-        if self.explicit_sync.remove_wait(wait_id).is_none() {
+    pub(crate) fn explicit_sync_acquire_ready(&mut self, wait_id: u64) {
+        let Some(wait) = self.explicit_sync.remove_wait(wait_id) else {
             return;
-        }
+        };
         self.explicit_sync.waits_completed += 1;
         let display = self.display_handle.clone();
-        compositor_state_for_client(client).blocker_cleared(self, &display);
+        compositor_state_for_client(&wait.client).blocker_cleared(self, &display);
     }
 
     pub(crate) fn cancel_explicit_sync_surface(&mut self, surface: &WlSurface) {
@@ -180,14 +205,29 @@ impl State {
             .iter()
             .filter_map(|(wait_id, wait)| (wait.surface == *surface).then_some(*wait_id))
             .collect::<Vec<_>>();
-        let registrations = wait_ids
-            .into_iter()
-            .filter_map(|wait_id| self.explicit_sync.remove_wait(wait_id))
-            .map(|wait| wait.registration)
-            .collect::<Vec<_>>();
-        if let Some(canceller) = self.explicit_sync.canceller.as_mut() {
-            for registration in registrations {
-                canceller(registration);
+        for wait_id in wait_ids {
+            let Some(wait) = self.explicit_sync.remove_wait(wait_id) else {
+                continue;
+            };
+            if let Some(canceller) = self.explicit_sync.canceller.as_mut() {
+                canceller(wait.registration);
+            }
+            if !self.explicit_sync.cancelled_clients.contains(&wait.client) {
+                self.explicit_sync.cancelled_clients.push(wait.client);
+            }
+        }
+    }
+
+    pub(crate) fn release_cancelled_explicit_sync_waits(&mut self) {
+        let clients = std::mem::take(&mut self.explicit_sync.cancelled_clients);
+        if clients.is_empty() {
+            return;
+        }
+        let display = self.display_handle.clone();
+        let backend = display.backend_handle();
+        for client in clients {
+            if backend.get_client_data(client.id()).is_ok() {
+                compositor_state_for_client(&client).blocker_cleared(self, &display);
             }
         }
     }
@@ -230,6 +270,7 @@ impl State {
             .map(|(_, wait)| wait.registration)
             .collect::<Vec<_>>();
         self.explicit_sync.waits_per_client.clear();
+        self.explicit_sync.cancelled_clients.clear();
         for registration in registrations {
             loop_handle.remove(registration);
         }
