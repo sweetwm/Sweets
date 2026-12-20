@@ -80,7 +80,7 @@ rand.workspace = true
 rustix = { workspace = true, features = ["time"] }
 serde.workspace = true
 serde_json.workspace = true
-smithay = { git = "https://github.com/naurissteins/smithay.git", rev = "2c458d9d2e264a151ad09f0c8872f29d6cde1d8f", default-features = false, features = [
+smithay = { git = "https://github.com/naurissteins/smithay.git", rev = "f0b0a0b3eaeae27b7d45f940e4e576ba48fcde11", default-features = false, features = [
     "backend_drm",
     "backend_egl",
     "backend_gbm",
