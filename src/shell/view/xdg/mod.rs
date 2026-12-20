@@ -259,7 +259,12 @@ impl XdgView {
         pending_window_size(self.surface.wl_surface())
     }
 
-    pub(super) fn last_acked_serial(&self) -> Option<Serial> {
+    pub(super) fn applied_acked_serial(&self) -> Option<Serial> {
+        self.surface
+            .with_cached_state(|state| state.last_acked.as_ref().map(|configure| configure.serial))
+    }
+
+    pub(super) fn pending_acked_serial(&self) -> Option<Serial> {
         with_states(self.surface.wl_surface(), |states| {
             states
                 .data_map
