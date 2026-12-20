@@ -3,7 +3,7 @@ use smithay::{
     utils::{Logical, Point, Transform},
 };
 
-use super::{bounded_text, worker};
+use super::{bounded_text, state::apply_output_rasters, worker};
 use crate::shell::{SceneElement, SceneMemory, SceneOverlay};
 
 /// bound on the displayed name. The configuration boundary already caps a mode
@@ -184,11 +184,11 @@ impl ModeIndicator {
             self.retry_render();
             return false;
         }
-        let had_pixels = !self.indicators.is_empty();
-        self.indicators = result
-            .indicators
-            .into_iter()
-            .map(|indicator| Indicator {
+        apply_output_rasters(
+            &mut self.indicators,
+            result.indicators,
+            |indicator| &indicator.output_name,
+            |indicator| Indicator {
                 output_name: indicator.output_name,
                 location: indicator.location,
                 size: indicator
@@ -202,9 +202,8 @@ impl ModeIndicator {
                     Transform::Normal,
                     None,
                 ),
-            })
-            .collect();
-        had_pixels || !self.indicators.is_empty()
+            },
+        )
     }
 
     pub(crate) fn contains_point(&self, point: Point<f64, Logical>) -> bool {
@@ -248,7 +247,7 @@ mod tests {
     use std::path::Path;
 
     use super::{ModeIndicator, ModeIndicatorContent};
-    use crate::notify::worker::ModeIndicatorResult;
+    use crate::notify::worker::{ModeIndicatorResult, OutputRaster};
 
     fn style(source: &str) -> sweets_config::ModeIndicatorConfig {
         sweets_config::load_source(Path::new("/test/sweets.lua"), source.as_bytes())
@@ -266,7 +265,7 @@ mod tests {
             .expect("an active mode should request rendering");
         assert!(indicator.apply(ModeIndicatorResult {
             revision: first.revision,
-            indicators: vec![overlay()],
+            indicators: vec![OutputRaster::Rendered(overlay())],
         }));
 
         // leaving the mode retires the overlay and owes a redraw, and the
@@ -275,7 +274,7 @@ mod tests {
         assert!(indicator.scene_elements().is_empty());
         assert!(!indicator.apply(ModeIndicatorResult {
             revision: first.revision,
-            indicators: vec![overlay()],
+            indicators: vec![OutputRaster::Rendered(overlay())],
         }));
         assert!(indicator.take_render_request(Vec::new()).is_none());
         assert!(indicator.scene_elements().is_empty());
@@ -291,6 +290,43 @@ mod tests {
             buffer_scale: 1,
             pixels: vec![0; 16],
         }
+    }
+
+    #[test]
+    fn a_failed_output_keeps_its_raster_and_an_omitted_output_retires() {
+        let mut indicator = ModeIndicator::new(sweets_config::ModeIndicatorConfig::default());
+        indicator.show(Some("resize"));
+        let result = |revision, indicators| ModeIndicatorResult {
+            revision,
+            indicators,
+        };
+        let peer = |x| {
+            let mut raster = overlay();
+            raster.output_name = "HL-2".to_owned();
+            raster.location.x = x;
+            OutputRaster::Rendered(raster)
+        };
+        assert!(indicator.apply(result(
+            indicator.revision,
+            vec![OutputRaster::Rendered(overlay()), peer(10)],
+        )));
+        indicator.bar_changed();
+        assert!(indicator.apply(result(
+            indicator.revision,
+            vec![OutputRaster::Failed("HL-1".to_owned()), peer(20)],
+        )));
+        assert_eq!(indicator.indicators.len(), 2);
+        assert!(indicator.contains_point((0.5, 0.5).into()));
+        assert!(indicator.contains_point((20.5, 0.5).into()));
+        assert!(!indicator.contains_point((10.5, 0.5).into()));
+
+        indicator.bar_changed();
+        assert!(indicator.apply(result(
+            indicator.revision,
+            vec![OutputRaster::Failed("HL-2".to_owned())],
+        )));
+        assert!(!indicator.contains_point((0.5, 0.5).into()));
+        assert!(indicator.contains_point((20.5, 0.5).into()));
     }
 
     #[test]
@@ -329,7 +365,7 @@ mod tests {
             .expect("an active mode should request rendering");
         assert!(indicator.apply(ModeIndicatorResult {
             revision: first.revision,
-            indicators: vec![overlay()],
+            indicators: vec![OutputRaster::Rendered(overlay())],
         }));
         assert_eq!(indicator.scene_elements().len(), 1);
 

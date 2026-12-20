@@ -169,12 +169,17 @@ impl IndicatorOutputSpec {
 
 pub(crate) struct ConfigErrorBarResult {
     pub(crate) revision: u64,
-    pub(crate) bars: Vec<RenderedOverlay>,
+    pub(crate) bars: Vec<OutputRaster>,
 }
 
 pub(crate) struct ModeIndicatorResult {
     pub(crate) revision: u64,
-    pub(crate) indicators: Vec<RenderedOverlay>,
+    pub(crate) indicators: Vec<OutputRaster>,
+}
+
+pub(crate) enum OutputRaster {
+    Rendered(RenderedOverlay),
+    Failed(String),
 }
 
 pub(crate) struct RenderedOverlay {
