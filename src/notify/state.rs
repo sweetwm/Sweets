@@ -118,11 +118,11 @@ impl ConfigErrorBars {
             self.retry_render();
             return false;
         }
-        let had_pixels = !self.bars.is_empty();
-        self.bars = result
-            .bars
-            .into_iter()
-            .map(|bar| Bar {
+        apply_output_rasters(
+            &mut self.bars,
+            result.bars,
+            |bar| &bar.output_name,
+            |bar| Bar {
                 output_name: bar.output_name,
                 location: bar.location,
                 logical_height: crate::notify::render::logical_extent(
@@ -140,9 +140,8 @@ impl ConfigErrorBars {
                     Transform::Normal,
                     None,
                 ),
-            })
-            .collect();
-        had_pixels || !self.bars.is_empty()
+            },
+        )
     }
 
     /// logical space occupied at each output edge by the currently painted bar
@@ -193,6 +192,31 @@ impl ConfigErrorBars {
     pub(crate) fn is_open(&self) -> bool {
         self.content.is_some() && !self.dismissed
     }
+}
+
+/// keeps the last raster on failed outputs and retires outputs absent from the result
+pub(super) fn apply_output_rasters<T>(
+    live: &mut Vec<T>,
+    results: Vec<worker::OutputRaster>,
+    output_name: impl Fn(&T) -> &str,
+    install: impl Fn(worker::RenderedOverlay) -> T,
+) -> bool {
+    let mut previous = std::mem::take(live);
+    let mut changed = false;
+    for result in results {
+        match result {
+            worker::OutputRaster::Rendered(raster) => {
+                live.push(install(raster));
+                changed = true;
+            }
+            worker::OutputRaster::Failed(name) => {
+                if let Some(index) = previous.iter().position(|old| output_name(old) == name) {
+                    live.push(previous.swap_remove(index));
+                }
+            }
+        }
+    }
+    changed || !previous.is_empty()
 }
 
 fn next_revision(revision: u64) -> u64 {

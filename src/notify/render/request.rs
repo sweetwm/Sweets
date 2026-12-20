@@ -4,7 +4,7 @@ use crate::notify::{
     icons::IconResolver,
     worker::{
         BindingsResult, ConfigErrorBarResult, ModeIndicatorResult, NotifyRequest, NotifyResult,
-        RenderedOverlay, SwitcherResult,
+        OutputRaster, RenderedOverlay, SwitcherResult,
     },
 };
 
@@ -35,27 +35,39 @@ impl NotifyRequest {
             }
             Self::ConfigError(request) => NotifyResult::ConfigError(ConfigErrorBarResult {
                 revision: request.revision,
-                bars: render_each(request.revision, request.outputs, |output| {
-                    super::render_bar(&request.content, &request.style, output)
-                }),
+                bars: render_each(
+                    request.revision,
+                    request.outputs,
+                    |output| &output.name,
+                    |output| super::render_bar(&request.content, &request.style, output),
+                ),
             }),
             Self::ModeIndicator(request) => NotifyResult::ModeIndicator(ModeIndicatorResult {
                 revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    super::render_indicator(&request.content, &request.style, output)
-                }),
+                indicators: render_each(
+                    request.revision,
+                    request.outputs,
+                    |output| &output.output.name,
+                    |output| super::render_indicator(&request.content, &request.style, output),
+                ),
             }),
             Self::QuitNotice(request) => NotifyResult::QuitNotice(ModeIndicatorResult {
                 revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    super::render_quit_notice(&request.content, &request.style, output)
-                }),
+                indicators: render_each(
+                    request.revision,
+                    request.outputs,
+                    |output| &output.output.name,
+                    |output| super::render_quit_notice(&request.content, &request.style, output),
+                ),
             }),
             Self::LockNotice(request) => NotifyResult::LockNotice(ModeIndicatorResult {
                 revision: request.revision,
-                indicators: render_each(request.revision, request.outputs, |output| {
-                    super::render_quit_notice(&request.content, &request.style, output)
-                }),
+                indicators: render_each(
+                    request.revision,
+                    request.outputs,
+                    |output| &output.output.name,
+                    |output| super::render_quit_notice(&request.content, &request.style, output),
+                ),
             }),
             Self::Switcher(mut request) => {
                 icons.set_theme(
@@ -115,15 +127,19 @@ impl NotifyRequest {
 fn render_each<S>(
     revision: u64,
     outputs: Vec<S>,
+    output_name: impl Fn(&S) -> &str,
     mut render: impl FnMut(S) -> Result<RenderedOverlay, String>,
-) -> Vec<RenderedOverlay> {
+) -> Vec<OutputRaster> {
     outputs
         .into_iter()
-        .filter_map(|output| match render(output) {
-            Ok(overlay) => Some(overlay),
-            Err(error) => {
-                warn!(revision, %error, "could not render a notification overlay for an output");
-                None
+        .map(|output| {
+            let name = output_name(&output).to_owned();
+            match render(output) {
+                Ok(overlay) => OutputRaster::Rendered(overlay),
+                Err(error) => {
+                    warn!(revision, output = name, %error, "could not render a notification overlay for an output");
+                    OutputRaster::Failed(name)
+                }
             }
         })
         .collect()

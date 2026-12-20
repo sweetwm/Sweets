@@ -59,13 +59,15 @@ fn abandoned_notice_waits_once_and_stale_deadlines_cannot_show_it() {
     assert!(
         !lock.apply_notice_result(crate::notify::ModeIndicatorResult {
             revision: request.revision,
-            indicators: vec![crate::notify::RenderedOverlay {
-                output_name: "HL-1".to_owned(),
-                location: (0, 0).into(),
-                pixel_size: (2, 2).into(),
-                buffer_scale: 1,
-                pixels: vec![0; 16],
-            }],
+            indicators: vec![crate::notify::worker::OutputRaster::Rendered(
+                crate::notify::RenderedOverlay {
+                    output_name: "HL-1".to_owned(),
+                    location: (0, 0).into(),
+                    pixel_size: (2, 2).into(),
+                    buffer_scale: 1,
+                    pixels: vec![0; 16],
+                }
+            )],
         })
     );
     assert!(lock.notice.scene_elements().is_empty());
@@ -120,13 +122,15 @@ fn notice_pixels_remain_until_a_replacement_maps_or_unlocks() {
     assert!(
         lock.apply_notice_result(crate::notify::ModeIndicatorResult {
             revision: request.revision,
-            indicators: vec![crate::notify::RenderedOverlay {
-                output_name: "HL-1".to_owned(),
-                location: (0, 0).into(),
-                pixel_size: (2, 2).into(),
-                buffer_scale: 1,
-                pixels: vec![0; 16],
-            }],
+            indicators: vec![crate::notify::worker::OutputRaster::Rendered(
+                crate::notify::RenderedOverlay {
+                    output_name: "HL-1".to_owned(),
+                    location: (0, 0).into(),
+                    pixel_size: (2, 2).into(),
+                    buffer_scale: 1,
+                    pixels: vec![0; 16],
+                }
+            )],
         })
     );
     assert_eq!(lock.scene_elements().len(), 1);

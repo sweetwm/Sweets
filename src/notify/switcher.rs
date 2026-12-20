@@ -201,8 +201,10 @@ impl SwitcherOverlay {
         if result.revision != self.revision || self.content.is_none() {
             return false;
         }
-        let had_pixels = self.panel.is_some();
-        self.panel = result.panel.map(|panel| Panel {
+        let Some(panel) = result.panel else {
+            return false;
+        };
+        self.panel = Some(Panel {
             preview_background: smithay::backend::renderer::element::Id::new(),
             preview: self
                 .content
@@ -231,7 +233,7 @@ impl SwitcherOverlay {
                 "accepted switcher preview placement"
             );
         }
-        had_pixels || self.panel.is_some()
+        true
     }
 
     pub(crate) fn preview(
@@ -338,6 +340,17 @@ mod tests {
 
         assert!(!overlay.show(Some(content(2))));
         assert_eq!(overlay.scene_elements().len(), 1);
+        let failed = overlay
+            .take_render_request(&outputs())
+            .expect("a selection change should request rendering");
+        assert!(!overlay.apply(worker::SwitcherResult {
+            revision: failed.revision,
+            panel: None,
+            preview: None,
+        }));
+        assert_eq!(overlay.scene_elements().len(), 1);
+
+        overlay.bar_changed();
         install(&mut overlay);
         assert_eq!(overlay.scene_elements().len(), 1);
 
