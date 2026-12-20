@@ -194,16 +194,20 @@ impl ShellState {
         maximized: bool,
         force_configure: bool,
     ) -> (bool, Option<KeyboardFocusChange>) {
-        let Some(id) = self
+        let Some(view) = self
             .views
             .iter()
             .find(|view| view.root_surface() == surface)
-            .map(View::id)
         else {
             return (false, self.deliver_keyboard_focus());
         };
+        let id = view.id();
         if maximized != self.desktop.is_maximized(id) {
+            let reply_to_xdg = force_configure && !view.is_x11() && self.desktop.is_mapped(id);
             let changed = self.set_maximized_transactional(id, maximized);
+            if !changed && reply_to_xdg {
+                self.acknowledge_toplevel_state_request(surface);
+            }
             return (changed, self.deliver_keyboard_focus());
         }
         let configured = self.sync_toplevel_configure(id);
