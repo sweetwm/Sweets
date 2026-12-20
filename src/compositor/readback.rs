@@ -48,7 +48,7 @@ impl State {
             self.capture_readbacks.ping = Some(ping);
         }
         let Ok(length) = usize::try_from(request.target.byte_len()) else {
-            request.fail(false);
+            self.fail_capture_copy(request, false);
             return Ok(());
         };
         let generation = self.capture_engine.generation();
@@ -121,12 +121,12 @@ impl State {
                 }
                 Ok(false) => {
                     self.capture_engine.finish_sync();
-                    job.request.fail(true);
+                    self.fail_capture_copy(job.request, true);
                 }
                 Err(error) => {
                     warn!(output = job.request.target.output_name, %error, "screen capture readback failed");
                     self.capture_engine.finish_sync();
-                    job.request.fail(false);
+                    self.fail_capture_copy(job.request, false);
                 }
             }
         }

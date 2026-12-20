@@ -317,12 +317,24 @@ impl State {
                         %error,
                         "screen capture rendering failed"
                     );
-                    request.fail(false);
+                    self.fail_capture_copy(request, false);
                 }
             }
         }
         self.complete_ready_capture_fences(None, loop_handle);
         Ok(())
+    }
+
+    pub(super) fn fail_capture_copy(
+        &mut self,
+        request: crate::protocol::CaptureRequest,
+        stopped: bool,
+    ) {
+        // Smithay records damage before the copy can fail.
+        if let CaptureMode::Damage(stream) = request.mode {
+            self.capture_engine.reset_stream_damage(stream);
+        }
+        request.fail(stopped);
     }
 
     fn complete_ready_capture_fences(
