@@ -6,7 +6,7 @@ use smithay::{
             Bind, ExportMem, ImportMem, Offscreen, Renderer, TextureMapping,
             damage::OutputDamageTracker,
             element::{
-                Element, Id, Kind,
+                Element, Id, Kind, RenderElement,
                 memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
                 solid::SolidColorRenderElement,
                 texture::TextureRenderElement,
@@ -23,6 +23,7 @@ render_elements! {
     Marker<=GlesRenderer>;
     Solid=SolidColorRenderElement,
     Texture=TextureRenderElement<GlesTexture>,
+    ConvertedTexture=super::convert::ConvertedElement<TextureRenderElement<GlesTexture>>,
     Memory=MemoryRenderBufferRenderElement<GlesRenderer>,
     Cursor=HdrCursorElement,
     Encode=HdrEncodeElement,
@@ -569,10 +570,7 @@ fn converted(
 }
 
 /// the 8-bit RGB of an SDR render over black
-fn sdr_pixel(
-    renderer: &mut GlesRenderer,
-    element: super::convert::ConvertedElement<TextureRenderElement<GlesTexture>>,
-) -> [u8; 3] {
+fn sdr_pixel(renderer: &mut GlesRenderer, element: impl RenderElement<GlesRenderer>) -> [u8; 3] {
     let mut target: GlesTexture = renderer
         .create_buffer(Fourcc::Abgr8888, (64, 32).into())
         .expect("8-bit target");
@@ -632,9 +630,18 @@ fn described_surfaces_convert_for_sdr_and_pass_pq_through_hdr() {
     let element = converted(&mut renderer, texture, None);
     near(sdr_pixel(&mut renderer, element), [51, 153, 51]);
     // half alpha, premultiplied: converting without un-premultiplying gives 77 green
-    let texture = source(&mut renderer, Fourcc::Argb8888, &[26, 77, 26, 128]);
-    let element = converted(&mut renderer, texture, linear.conversion(ColorTarget::Sdr));
-    near(sdr_pixel(&mut renderer, element), [0, 106, 56]);
+    let premultiplied = [26, 77, 26, 128];
+    let texture = source(&mut renderer, Fourcc::Argb8888, &premultiplied);
+    let sdr = linear.conversion(ColorTarget::Sdr).expect("SDR conversion");
+    let element = converted(&mut renderer, texture, Some(sdr));
+    let expected = sdr_pixel(&mut renderer, element);
+    near(expected, [0, 106, 56]);
+    let element = solid(
+        Id::new(),
+        Rectangle::from_size((64, 32).into()),
+        sdr.convert_rgba(premultiplied.map(|channel| f32::from(channel) / 255.0)),
+    );
+    near(sdr_pixel(&mut renderer, element), expected);
 
     // PQ 594 is 203 cd/m², the reference white
     let code = 594_u32 | 594 << 10 | 594 << 20 | 3 << 30;
@@ -663,29 +670,39 @@ fn described_surfaces_convert_for_sdr_and_pass_pq_through_hdr() {
         .create_buffer(Fourcc::Abgr2101010, (64, 32).into())
         .expect("10-bit target");
     let mut damage = OutputDamageTracker::new(space.mode_size, 1.0, space.transform);
-    let conversion = pq.conversion(ColorTarget::Hdr {
-        sdr_brightness: 203,
-    });
+    let conversion = pq
+        .conversion(ColorTarget::Hdr {
+            sdr_brightness: 203,
+        })
+        .expect("HDR conversion");
     for code in [520_u32, 594, 769] {
         let packed = code | code << 10 | code << 20 | 3 << 30;
         let texture = source(&mut renderer, Fourcc::Abgr2101010, &packed.to_ne_bytes());
-        let element = converted(&mut renderer, texture, conversion);
-        let frame = hdr
-            .render(
-                &mut renderer,
-                space,
-                &[element],
-                [0.0, 0.0, 0.0, 1.0],
-                203,
-                "test",
-            )
-            .expect("described scene");
-        draw(&mut renderer, &mut target, &mut damage, &frame);
-        let actual = pixels(&mut renderer, &mut target, (64, 32))[0];
-        assert!(
-            actual.iter().all(|channel| channel.abs_diff(code) <= 2),
-            "PQ {code} came back as {actual:?}"
+        let textured = converted(&mut renderer, texture, Some(conversion));
+        let signal = code as f32 / 1023.0;
+        let solid = solid(
+            Id::new(),
+            Rectangle::from_size((64, 32).into()),
+            conversion.convert_rgba([signal, signal, signal, 1.0]),
         );
+        for element in [Marker::from(textured), Marker::from(solid)] {
+            let frame = hdr
+                .render(
+                    &mut renderer,
+                    space,
+                    &[element],
+                    [0.0, 0.0, 0.0, 1.0],
+                    203,
+                    "test",
+                )
+                .expect("described scene");
+            draw(&mut renderer, &mut target, &mut damage, &frame);
+            let actual = pixels(&mut renderer, &mut target, (64, 32))[0];
+            assert!(
+                actual.iter().all(|channel| channel.abs_diff(code) <= 2),
+                "PQ {code} came back as {actual:?}"
+            );
+        }
     }
     eprintln!("colour conversion lab executed: SDR clip, alpha, PQ, scRGB and HDR passthrough");
 }

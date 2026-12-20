@@ -16,7 +16,7 @@ use crate::shell::SceneSurface;
 
 use super::{
     blur,
-    color::{ColorSurfaceElement, ConvertPrograms, conversion_tag},
+    color::{ColorSurfaceElement, conversion_tag},
 };
 use crate::{color::description::ColorTarget, protocol::color_management::committed_description};
 
@@ -120,11 +120,11 @@ fn render_internal(
                 .filter(|record| !record.description.is_identity())
                 .and_then(|record| Some((record.id, record.description.conversion(target)?)))
             {
-                Some((record, conversion)) => ColorSurfaceElement::converted(
+                Some((record, conversion)) => ColorSurfaceElement::described(
+                    renderer,
                     element,
                     conversion_tag(record, target),
                     conversion,
-                    ConvertPrograms::get(renderer).map(|programs| programs.plain),
                 ),
                 None => ColorSurfaceElement::plain(element),
             };
