@@ -421,7 +421,9 @@ impl NativeOutput {
         buffer: &CaptureBuffer,
         damage_tracker: Option<&mut OutputDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
-        if scene.may_reuse_display
+        // damage-driven requests must reach the stream's tracker in render_capture
+        if damage_tracker.is_none()
+            && scene.may_reuse_display
             && !self.redraw_pending
             && self.hdr.is_none()
             && let Some(display_frame) = &mut self.display_frame_capture
