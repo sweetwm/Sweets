@@ -24,7 +24,9 @@ use smithay::{
 use tracing::{debug, info, trace, warn};
 
 use crate::{
-    capture::{CaptureBuffer, CaptureDmaConfig, CaptureOutcome, CaptureTarget},
+    capture::{
+        CaptureBuffer, CaptureDamageTracker, CaptureDmaConfig, CaptureOutcome, CaptureTarget,
+    },
     desktop::OutputPlacement,
     rendering::{
         BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
@@ -487,7 +489,7 @@ impl HeadlessBackend {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut OutputDamageTracker>,
+        damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
         let Some(index) = self.index_of(&target.output_name) else {
             return Ok(CaptureOutcome::NoDamage);

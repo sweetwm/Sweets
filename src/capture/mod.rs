@@ -7,8 +7,9 @@ use std::{collections::HashMap, error::Error, fmt, rc::Rc};
 use smithay::backend::{
     allocator::{Fourcc, format::FormatSet},
     drm::DrmNode,
-    renderer::{damage::OutputDamageTracker, gles::GlesMapping, sync::SyncPoint},
+    renderer::{damage::OutputDamageTracker, element::Element, gles::GlesMapping, sync::SyncPoint},
 };
+use smithay::output::OutputNoMode;
 
 pub(crate) use batch::BatchReadbacks;
 pub(crate) use buffer::CaptureBuffer;
@@ -63,9 +64,35 @@ pub(crate) enum CaptureOutcome {
     Deferred,
 }
 
+pub(crate) struct CaptureDamageTracker {
+    tracker: OutputDamageTracker,
+    clear_color: Option<[f32; 4]>,
+}
+
+impl CaptureDamageTracker {
+    fn new(target: &CaptureTarget) -> Self {
+        Self {
+            tracker: OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
+            clear_color: None,
+        }
+    }
+
+    pub(crate) fn has_damage(
+        &mut self,
+        elements: &[impl Element],
+        clear_color: [f32; 4],
+    ) -> Result<bool, OutputNoMode> {
+        // Smithay's damage-only pass has no clear colour input. Age zero forces full damage.
+        let age = usize::from(self.clear_color == Some(clear_color));
+        let (damage, _) = self.tracker.damage_output(age, elements)?;
+        self.clear_color = Some(clear_color);
+        Ok(damage.is_some())
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct CaptureEngine {
-    trackers: HashMap<u64, (CaptureTarget, OutputDamageTracker)>,
+    trackers: HashMap<u64, (CaptureTarget, CaptureDamageTracker)>,
     generation: u64,
     in_flight: usize,
 }
@@ -75,18 +102,13 @@ impl CaptureEngine {
         &mut self,
         stream: u64,
         target: &CaptureTarget,
-    ) -> &mut OutputDamageTracker {
-        let tracked = self.trackers.entry(stream).or_insert_with(|| {
-            (
-                target.clone(),
-                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
-            )
-        });
+    ) -> &mut CaptureDamageTracker {
+        let tracked = self
+            .trackers
+            .entry(stream)
+            .or_insert_with(|| (target.clone(), CaptureDamageTracker::new(target)));
         if tracked.0 != *target {
-            *tracked = (
-                target.clone(),
-                OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
-            );
+            *tracked = (target.clone(), CaptureDamageTracker::new(target));
         }
         &mut tracked.1
     }
@@ -198,13 +220,14 @@ impl Error for CaptureError {}
 #[cfg(test)]
 mod tests {
     use smithay::{
+        backend::renderer::{damage::OutputDamageTracker, element::solid::SolidColorRenderElement},
         output::{Mode, Output, PhysicalProperties, Scale, Subpixel},
         utils::Transform,
     };
 
     use super::{
-        CaptureEngine, CaptureTarget, MAX_PENDING_CAPTURE_BYTES, MAX_PENDING_CAPTURES,
-        capture_queue_fits,
+        CaptureDamageTracker, CaptureEngine, CaptureTarget, MAX_PENDING_CAPTURE_BYTES,
+        MAX_PENDING_CAPTURES, capture_queue_fits,
     };
 
     #[test]
@@ -249,6 +272,30 @@ mod tests {
             4,
         ));
         assert!(!capture_queue_fits(0, u64::MAX, 1));
+    }
+
+    #[test]
+    fn clear_colour_changes_damage_an_empty_capture_once() {
+        let mut tracker = CaptureDamageTracker {
+            tracker: OutputDamageTracker::new((400, 240), 1.0, Transform::Normal),
+            clear_color: None,
+        };
+        let scene: [SolidColorRenderElement; 0] = [];
+        let first = [1.0, 0.0, 0.0, 1.0];
+        let second = [0.0, 1.0, 0.0, 1.0];
+        for (color, damaged) in [
+            (first, true),
+            (first, false),
+            (second, true),
+            (second, false),
+        ] {
+            assert_eq!(
+                tracker
+                    .has_damage(&scene, color)
+                    .expect("static capture target"),
+                damaged
+            );
+        }
     }
 
     #[test]

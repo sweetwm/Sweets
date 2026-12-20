@@ -5,7 +5,6 @@ use smithay::backend::{
     allocator::dmabuf::AsDmabuf,
     drm::compositor::{Fallback, PresentationMode, PrimaryPlaneElement},
     renderer::{
-        damage::OutputDamageTracker,
         element::{Element, Id, Kind},
         gles::GlesRenderer,
     },
@@ -25,7 +24,7 @@ use crate::{
         profile::{RenderProfileSample, RenderProfiler},
         render::{NativeRenderTarget, TearingObservation},
     },
-    capture::{CaptureBuffer, CaptureOutcome, CaptureTarget},
+    capture::{CaptureBuffer, CaptureDamageTracker, CaptureOutcome, CaptureTarget},
     frame::PlaneAssignment,
     rendering::{
         BlurPass, CaptureRenderContext, CaptureRenderError, CursorSnapshot, DisplayMode,
@@ -419,7 +418,7 @@ impl NativeOutput {
         cursor: &CursorSnapshot,
         target: &CaptureTarget,
         buffer: &CaptureBuffer,
-        damage_tracker: Option<&mut OutputDamageTracker>,
+        damage_tracker: Option<&mut CaptureDamageTracker>,
     ) -> Result<CaptureOutcome, CaptureRenderError> {
         // damage-driven requests must reach the stream's tracker in render_capture
         if damage_tracker.is_none()
