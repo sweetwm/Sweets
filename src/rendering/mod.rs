@@ -1246,9 +1246,11 @@ impl OutputSceneRenderer {
                     } else {
                         (None, None, None)
                     };
-                    let has_conversion = rounding.is_some()
-                        && surface_nodes.iter().any(|node| node.surface.is_converted());
-                    let converted_shader = if has_conversion {
+                    let has_texture_conversion = rounding.is_some()
+                        && surface_nodes
+                            .iter()
+                            .any(|node| node.surface.has_texture_conversion());
+                    let converted_shader = if has_texture_conversion {
                         color::ConvertPrograms::get(renderer).map(|programs| programs.rounded)
                     } else {
                         None
@@ -1259,7 +1261,7 @@ impl OutputSceneRenderer {
                             surface_shader.is_some()
                                 && color_shader.is_some()
                                 && border_shader.is_some()
-                                && (!has_conversion || converted_shader.is_some())
+                                && (!has_texture_conversion || converted_shader.is_some())
                         })
                         .and_then(|border| {
                             let prepared =
@@ -1271,7 +1273,7 @@ impl OutputSceneRenderer {
                     let mut shadow_edge = None;
                     if let [node] = surface_nodes.as_slice()
                         && surface_shader.is_some()
-                        && (!has_conversion || converted_shader.is_some())
+                        && (!has_texture_conversion || converted_shader.is_some())
                         && matches!(node.surface.inner().texture(), smithay::backend::renderer::element::surface::WaylandSurfaceTexture::Texture(_))
                         && node.surface.geometry(output.scale.into()).contains_rect(local_clip)
                         && let Some((shape, radius)) = rounding
@@ -1346,11 +1348,12 @@ impl OutputSceneRenderer {
                                         let shader = color_shader.clone().unwrap_or_else(|| {
                                             unreachable!("the arm is guarded on the color shader")
                                         });
+                                        let color = element.converted_solid_color().unwrap_or(*color);
                                         let rounded = RoundedColorRenderElement::new(
                                             inner,
                                             element.id().clone(),
                                             element.current_commit(),
-                                            BorderFill::solid(*color * element.alpha()),
+                                            BorderFill::solid(color * element.alpha()),
                                             geometry,
                                             shape,
                                             radius,

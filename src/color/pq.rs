@@ -17,8 +17,7 @@ pub(crate) fn encode(nits: f64) -> f64 {
     ((C1 + C2 * power) / (1.0 + C3 * power)).powf(M2)
 }
 
-#[cfg(test)]
-fn decode(code: f64) -> f64 {
+pub(super) fn decode(code: f64) -> f64 {
     let power = code.clamp(0.0, 1.0).powf(1.0 / M2);
     ((power - C1).max(0.0) / (C2 - C3 * power)).powf(1.0 / M1) * 10000.0
 }

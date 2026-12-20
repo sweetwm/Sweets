@@ -2,9 +2,10 @@
 
 use smithay::{
     backend::renderer::{
+        Color32F, Frame,
         element::{
             Element, Id, Kind, RenderElement, UnderlyingStorage,
-            surface::WaylandSurfaceRenderElement,
+            surface::{WaylandSurfaceRenderElement, WaylandSurfaceTexture},
         },
         gles::{
             GlesError, GlesFrame, GlesRenderer, GlesTexProgram, Uniform, UniformName, UniformType,
@@ -120,12 +121,20 @@ fn commit_value(commit: CommitCounter) -> usize {
 #[derive(Debug)]
 struct Converted {
     tag: u64,
-    conversion: Conversion,
-    /// `None` once a rounded program took the conversion over
-    program: Option<GlesTexProgram>,
+    draw: ConvertedDraw,
 }
 
-/// an element drawn through the conversion program when it has a conversion
+#[derive(Debug)]
+enum ConvertedDraw {
+    Texture {
+        conversion: Conversion,
+        /// `None` once a rounded program took the conversion over
+        program: Option<GlesTexProgram>,
+    },
+    Solid(Color32F),
+}
+
+/// an element that preserves its surface identity through colour conversion
 #[derive(Debug)]
 pub(crate) struct ConvertedElement<E> {
     inner: E,
@@ -134,6 +143,32 @@ pub(crate) struct ConvertedElement<E> {
 
 /// a client surface, converted when it carries a non-sRGB description
 pub(crate) type ColorSurfaceElement = ConvertedElement<WaylandSurfaceRenderElement<GlesRenderer>>;
+
+impl ColorSurfaceElement {
+    pub(crate) fn described(
+        renderer: &mut GlesRenderer,
+        inner: WaylandSurfaceRenderElement<GlesRenderer>,
+        tag: u64,
+        conversion: Conversion,
+    ) -> Self {
+        if let WaylandSurfaceTexture::SolidColor(color) = inner.texture() {
+            let color = conversion.convert_rgba(color.components()).into();
+            return Self {
+                inner,
+                converted: Some(Converted {
+                    tag,
+                    draw: ConvertedDraw::Solid(color),
+                }),
+            };
+        }
+        Self::converted(
+            inner,
+            tag,
+            conversion,
+            ConvertPrograms::get(renderer).map(|programs| programs.plain),
+        )
+    }
+}
 
 impl<E> ConvertedElement<E> {
     pub(crate) fn plain(inner: E) -> Self {
@@ -153,8 +188,10 @@ impl<E> ConvertedElement<E> {
             inner,
             converted: Some(Converted {
                 tag,
-                conversion,
-                program,
+                draw: ConvertedDraw::Texture {
+                    conversion,
+                    program,
+                },
             }),
         }
     }
@@ -167,12 +204,30 @@ impl<E> ConvertedElement<E> {
         self.converted.is_some()
     }
 
+    pub(crate) fn has_texture_conversion(&self) -> bool {
+        self.converted
+            .as_ref()
+            .is_some_and(|converted| matches!(converted.draw, ConvertedDraw::Texture { .. }))
+    }
+
+    pub(crate) fn converted_solid_color(&self) -> Option<Color32F> {
+        match self.converted.as_ref()?.draw {
+            ConvertedDraw::Solid(color) => Some(color),
+            ConvertedDraw::Texture { .. } => None,
+        }
+    }
+
     /// hands the conversion to a program that converts in its own pass
     pub(crate) fn take_conversion(&mut self) -> Option<Conversion> {
-        self.converted.as_mut().map(|converted| {
-            converted.program = None;
-            converted.conversion
-        })
+        let ConvertedDraw::Texture {
+            conversion,
+            program,
+        } = &mut self.converted.as_mut()?.draw
+        else {
+            return None;
+        };
+        *program = None;
+        Some(*conversion)
     }
 }
 
@@ -235,22 +290,27 @@ impl<E: RenderElement<GlesRenderer>> RenderElement<GlesRenderer> for ConvertedEl
         opaque: &[Rectangle<i32, Physical>],
         cache: Option<&UserDataMap>,
     ) -> Result<(), GlesError> {
-        let Some((program, conversion)) = self
-            .converted
-            .as_ref()
-            .and_then(|converted| Some((converted.program.clone()?, converted.conversion)))
-        else {
-            return RenderElement::<GlesRenderer>::draw(
-                &self.inner,
-                frame,
-                src,
-                dst,
-                damage,
-                opaque,
-                cache,
-            );
+        let (program, conversion) = match self.converted.as_ref().map(|converted| &converted.draw) {
+            Some(ConvertedDraw::Solid(color)) => {
+                return Frame::draw_solid(frame, dst, damage, *color * self.inner.alpha());
+            }
+            Some(ConvertedDraw::Texture {
+                conversion,
+                program: Some(program),
+            }) => (program, conversion),
+            _ => {
+                return RenderElement::<GlesRenderer>::draw(
+                    &self.inner,
+                    frame,
+                    src,
+                    dst,
+                    damage,
+                    opaque,
+                    cache,
+                );
+            }
         };
-        frame.override_default_tex_program(program, uniforms(&conversion).to_vec());
+        frame.override_default_tex_program(program.clone(), uniforms(conversion).to_vec());
         let result = RenderElement::<GlesRenderer>::draw(
             &self.inner,
             frame,

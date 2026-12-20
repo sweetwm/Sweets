@@ -1,7 +1,9 @@
 //! validated image descriptions for `wp_color_management_v1`, and how a
 //! surface carrying one is converted for an SDR or HDR target
 
-use super::Primaries;
+use glam::{Mat3, Vec3};
+
+use super::{Primaries, pq};
 
 mod params;
 
@@ -132,6 +134,33 @@ pub(crate) struct Conversion {
     /// source primaries to BT.709, column-major
     pub(crate) matrix: [f32; 9],
     pub(crate) sdr: bool,
+}
+
+impl Conversion {
+    /// the premultiplied conversion in `convert.frag`, for single-pixel buffers
+    pub(crate) fn convert_rgba(self, [r, g, b, a]: [f32; 4]) -> [f32; 4] {
+        if a <= 0.0 {
+            return [0.0; 4];
+        }
+        let signed_power = |x: f32, power| x.abs().powf(power).copysign(x);
+        let signal = [r / a, g / a, b / a];
+        let decoded = if self.tf < 0.5 {
+            signal.map(|x| signed_power(x, self.power))
+        } else if self.tf < 1.5 {
+            signal
+        } else {
+            signal.map(|x| (pq::decode(f64::from(x)) / 10000.0) as f32)
+        };
+        let linear = (Vec3::from_array(decoded) * self.scale).min(Vec3::splat(self.max));
+        let linear = Mat3::from_cols_array(&self.matrix) * linear;
+        let linear = if self.sdr {
+            linear.clamp(Vec3::ZERO, Vec3::ONE)
+        } else {
+            linear
+        };
+        let [r, g, b] = linear.to_array().map(|x| signed_power(x, 1.0 / 2.2) * a);
+        [r, g, b, a]
+    }
 }
 
 impl TransferFunction {
