@@ -85,7 +85,7 @@ pub(in crate::protocol) fn constraints_for(
     let target = target_for(state, source)?;
     let dma = state.capture_dma(&target.output_name).and_then(|config| {
         let formats = match target.source {
-            crate::capture::CaptureSource::Output => config.xrgb_formats(),
+            crate::capture::CaptureSource::Output { .. } => config.xrgb_formats(),
             crate::capture::CaptureSource::View(_) => config.argb_formats(),
         };
         (!formats.is_empty()).then_some(DmabufConstraints {

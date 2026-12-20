@@ -179,12 +179,6 @@ impl State {
         self.capture.authorization.lock_active = false;
     }
 
-    pub(crate) fn has_capture_output_name(&self, name: &str) -> bool {
-        self.outputs
-            .iter()
-            .any(|registered| registered.output.name() == name)
-    }
-
     pub(crate) fn capture_scene_for_target(
         &mut self,
         target: &CaptureTarget,
@@ -224,7 +218,10 @@ impl State {
 
     pub(crate) fn capture_target_available(&self, target: &CaptureTarget) -> bool {
         let Some(view_id) = target.view_id() else {
-            return self.has_capture_output_name(&target.output_name);
+            return self
+                .outputs
+                .iter()
+                .any(|registered| target.matches_output(&registered.output));
         };
         // geometry only: a block-out replaces a view's content, never its
         // rectangle, and a blocked window is still a live capture source.
