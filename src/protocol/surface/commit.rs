@@ -132,6 +132,7 @@ impl CompositorHandler for State {
             SurfaceTransition::Unmapped(surface) => {
                 self.cancel_window_grab_for_surface(&surface);
                 self.dismiss_popups_for_root(&surface);
+                self.leave_surface_outputs(&surface);
                 true
             }
             SurfaceTransition::PopupMapped => true,
