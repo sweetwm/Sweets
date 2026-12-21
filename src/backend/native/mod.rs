@@ -56,6 +56,11 @@ pub(crate) struct NativeSources {
     pub(crate) drm: Vec<NativeDrmSource>,
 }
 
+pub(crate) enum NativeDrmChange {
+    Opened(NativeDrmSource),
+    Retired(RetiredDrmDevice),
+}
+
 pub(crate) struct NativeBackend {
     devices: HashMap<u64, NativeDrmDevice>,
     input_devices: HashMap<String, input_device::NativeInputDevice>,
@@ -301,7 +306,7 @@ impl NativeBackend {
         self.session.change_vt(vt)
     }
 
-    pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmSource> {
+    pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmChange> {
         match event {
             UdevEvent::Added { device_id, path } => {
                 self.known_drm_nodes.insert(device_id, path.clone());
@@ -314,7 +319,7 @@ impl NativeBackend {
                 {
                     warn!(%error, "failed to repair outputs after DRM device addition");
                 }
-                source
+                source.map(NativeDrmChange::Opened)
             }
             UdevEvent::Changed { device_id } => {
                 if !self.rendering_active() {
@@ -332,7 +337,7 @@ impl NativeBackend {
                     {
                         warn!(device_id, %error, "failed to configure newly opened DRM device");
                     }
-                    return source;
+                    return source.map(NativeDrmChange::Opened);
                 }
                 None
             }
@@ -349,16 +354,17 @@ impl NativeBackend {
                     })
                     .unwrap_or_default();
                 self.retire_gamma_outputs(&output_names);
-                if let Some(device) = self.devices.remove(&device_id) {
-                    device.retire(&mut self.session, RetireReason::Removed);
-                } else {
+                let retired = self.devices.remove(&device_id).map(|device| {
+                    device.prepare_retirement(self.session.clone(), RetireReason::Removed)
+                });
+                if retired.is_none() {
                     debug!(device_id, "removed DRM device was not open");
                 }
                 if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Cached)
                 {
                     warn!(%error, "failed to repair outputs after DRM device removal");
                 }
-                None
+                retired.map(NativeDrmChange::Retired)
             }
         }
     }
