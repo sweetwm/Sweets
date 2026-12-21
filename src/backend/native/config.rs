@@ -9,7 +9,7 @@ use crate::{
         ConnectedOutput, DesiredOutputState, OutputConfigError, PanelOutcome, PanelPolicy,
         log_monitor_resolution, resolve_desired_outputs, resolve_monitor_rules,
     },
-    desktop::{OutputPlacement, OutputPlacementInput},
+    desktop::{OutputPlacement, OutputPlacementError, OutputPlacementInput},
 };
 
 impl NativeBackend {
@@ -368,6 +368,10 @@ impl NativeBackend {
                     return Ok(changed);
                 }
                 Err(error) if recovery && !lost_session_access(&error) => {
+                    if let Some(output) = reset_overlapping_position(&mut rules, &error) {
+                        warn!(output, %error, "using automatic placement for an overlapping output");
+                        continue;
+                    }
                     if let Some(output) = adaptive_sync_failure_output(&error)
                         && disable_adaptive_sync(&mut rules, output)
                     {
@@ -552,6 +556,32 @@ fn merge_monitor_rules(
     effective
 }
 
+fn reset_overlapping_position<'a>(
+    rules: &'a mut [sweets_config::MonitorRule],
+    error: &NativeBackendError,
+) -> Option<&'a str> {
+    let NativeBackendError::OutputPlacement(OutputPlacementError::Overlap { first, second }) =
+        error
+    else {
+        return None;
+    };
+    let conflicting = [Some(first.name()), Some(second.name())];
+    let rule = rules
+        .iter_mut()
+        .filter(|rule| conflicting.contains(&rule.connector()) && rule.position().is_some())
+        .max_by_key(|rule| {
+            (
+                matches!(
+                    rule.position(),
+                    Some(sweets_config::MonitorPosition::Relative { .. })
+                ),
+                rule.connector() == Some(second.name()),
+            )
+        })?;
+    rule.clear_position();
+    rule.connector()
+}
+
 /// a VT switch can revoke DRM mid-rebuild; that says nothing about what the
 /// monitor supports, so recovery must not degrade the rules for it
 fn lost_session_access(error: &NativeBackendError) -> bool {
@@ -672,9 +702,12 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 #[cfg(test)]
 mod tests {
     use super::{
+        ConnectedOutput, NativeBackendError, OutputPlacementError, PanelPolicy,
         adaptive_sync_enabled, disable_adaptive_sync, lost_session_access, merge_monitor_rules,
-        reset_hdr, reset_rgb_range,
+        placements_for, reset_hdr, reset_overlapping_position, reset_rgb_range,
+        resolve_desired_outputs,
     };
+    use crate::backend::output_config::{AdvertisedMode, OutputIdentity};
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
         sweets_config::MonitorRule::new(
@@ -687,6 +720,82 @@ mod tests {
             None,
         )
         .unwrap_or_else(|| panic!("test monitor rule must be valid"))
+    }
+
+    #[test]
+    fn reconnecting_a_relative_anchor_restores_configured_placement_after_overlap() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/sweets.lua"),
+            br#"
+                sweets.monitor("DP-1", { position = { 0, 0 } })
+                sweets.monitor("DP-2", { position = { 3840, 0 } })
+                sweets.monitor("DP-3", { position = { 5760, 0 } })
+                sweets.monitor("DP-4", {
+                    position = { right_of = { model = "Anchor" } },
+                    transform = "180",
+                })
+            "#,
+        )
+        .expect("valid monitor rules");
+        let requested = config.monitor_rules();
+        let outputs = ["DP-1", "DP-2", "DP-3", "DP-4"].map(|name| ConnectedOutput {
+            name: name.to_owned(),
+            identity: OutputIdentity {
+                model: matches!(name, "DP-1" | "DP-2").then(|| "Anchor".to_owned()),
+                ..OutputIdentity::default()
+            },
+            physical_size_mm: (0, 0),
+            internal: false,
+            modes: vec![AdvertisedMode {
+                size: (1920, 1080),
+                refresh_millihertz: 60_000,
+                preferred: true,
+            }],
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+            hdr_supported: false,
+        });
+        let resolve = |connected, rules| {
+            resolve_desired_outputs(connected, rules, PanelPolicy::Unchanged)
+                .expect("valid desired outputs")
+        };
+        let initial = resolve(&outputs, requested);
+        let positions = placements_for(&initial.desired, &initial.rules, &outputs)
+            .expect("both anchors are connected");
+        assert_eq!(positions[1].name(), "DP-4");
+        assert_eq!(positions[1].location(), (1920, 0));
+
+        let connected = &outputs[1..];
+        let mut recovery = resolve(connected, requested);
+        let overlap = placements_for(&recovery.desired, &recovery.rules, connected)
+            .expect_err("the surviving anchor overlaps DP-3");
+        assert!(matches!(overlap, OutputPlacementError::Overlap { .. }));
+        assert_eq!(
+            reset_overlapping_position(&mut recovery.rules, &NativeBackendError::from(overlap)),
+            Some("DP-4")
+        );
+        let repaired = resolve(connected, &recovery.rules);
+        assert_eq!(repaired.desired, recovery.desired);
+        let repaired_positions = placements_for(&repaired.desired, &repaired.rules, connected)
+            .expect("recovery keeps the two absolute positions and moves DP-4");
+        assert_eq!(
+            repaired_positions
+                .iter()
+                .map(|position| (position.name(), position.location()))
+                .collect::<Vec<_>>(),
+            [
+                ("DP-2", (3840, 0)),
+                ("DP-3", (5760, 0)),
+                ("DP-4", (7680, 0))
+            ]
+        );
+
+        let reconnected = resolve(&outputs, requested);
+        assert_eq!(
+            placements_for(&reconnected.desired, &reconnected.rules, &outputs)
+                .expect("reconnect uses the requested positions"),
+            positions
+        );
     }
 
     #[test]
