@@ -61,8 +61,8 @@ impl DndFocus<State> for KeyboardFocusTarget {
                 DndFocus::enter(surface, state, display, source, seat, location, serial)
                     .map(FocusOfferData::Wayland)
             }
-            Self::X11(surface) => DndFocus::enter(
-                surface.as_ref(),
+            Self::X11 { window, .. } => DndFocus::enter(
+                window.as_ref(),
                 state,
                 display,
                 source,
@@ -86,14 +86,14 @@ impl DndFocus<State> for KeyboardFocusTarget {
             (Self::Wayland(surface), Some(FocusOfferData::Wayland(offer))) => {
                 DndFocus::motion(surface, state, Some(offer), seat, location, time)
             }
-            (Self::X11(surface), Some(FocusOfferData::X11(offer))) => {
-                DndFocus::motion(surface.as_ref(), state, Some(offer), seat, location, time)
+            (Self::X11 { window, .. }, Some(FocusOfferData::X11(offer))) => {
+                DndFocus::motion(window.as_ref(), state, Some(offer), seat, location, time)
             }
             (Self::Wayland(surface), None) => {
                 DndFocus::motion::<S>(surface, state, None, seat, location, time)
             }
-            (Self::X11(surface), None) => {
-                DndFocus::motion::<S>(surface.as_ref(), state, None, seat, location, time)
+            (Self::X11 { window, .. }, None) => {
+                DndFocus::motion::<S>(window.as_ref(), state, None, seat, location, time)
             }
             _ => {}
         }
@@ -109,11 +109,13 @@ impl DndFocus<State> for KeyboardFocusTarget {
             (Self::Wayland(surface), Some(FocusOfferData::Wayland(offer))) => {
                 DndFocus::leave(surface, state, Some(offer), seat)
             }
-            (Self::X11(surface), Some(FocusOfferData::X11(offer))) => {
-                DndFocus::leave(surface.as_ref(), state, Some(offer), seat)
+            (Self::X11 { window, .. }, Some(FocusOfferData::X11(offer))) => {
+                DndFocus::leave(window.as_ref(), state, Some(offer), seat)
             }
             (Self::Wayland(surface), None) => DndFocus::leave::<S>(surface, state, None, seat),
-            (Self::X11(surface), None) => DndFocus::leave::<S>(surface.as_ref(), state, None, seat),
+            (Self::X11 { window, .. }, None) => {
+                DndFocus::leave::<S>(window.as_ref(), state, None, seat)
+            }
             _ => {}
         }
     }
@@ -128,11 +130,13 @@ impl DndFocus<State> for KeyboardFocusTarget {
             (Self::Wayland(surface), Some(FocusOfferData::Wayland(offer))) => {
                 DndFocus::drop(surface, state, Some(offer), seat)
             }
-            (Self::X11(surface), Some(FocusOfferData::X11(offer))) => {
-                DndFocus::drop(surface.as_ref(), state, Some(offer), seat)
+            (Self::X11 { window, .. }, Some(FocusOfferData::X11(offer))) => {
+                DndFocus::drop(window.as_ref(), state, Some(offer), seat)
             }
             (Self::Wayland(surface), None) => DndFocus::drop::<S>(surface, state, None, seat),
-            (Self::X11(surface), None) => DndFocus::drop::<S>(surface.as_ref(), state, None, seat),
+            (Self::X11 { window, .. }, None) => {
+                DndFocus::drop::<S>(window.as_ref(), state, None, seat)
+            }
             _ => {}
         }
     }

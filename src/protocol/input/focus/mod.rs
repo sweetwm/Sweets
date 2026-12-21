@@ -34,7 +34,10 @@ use super::State;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyboardFocusTarget {
     Wayland(WlSurface),
-    X11(Box<X11Surface>),
+    X11 {
+        window: Box<X11Surface>,
+        legacy_pointer_surface: Option<WlSurface>,
+    },
 }
 
 impl KeyboardFocusTarget {
@@ -43,7 +46,19 @@ impl KeyboardFocusTarget {
     }
 
     pub(crate) fn x11(surface: X11Surface) -> Self {
-        Self::X11(Box::new(surface))
+        Self::X11 {
+            window: Box::new(surface),
+            legacy_pointer_surface: None,
+        }
+    }
+
+    pub(super) fn x11_pointer(window: X11Surface, hit: WlSurface) -> Self {
+        // Smithay only fills in its Wayland root for serial association.
+        let legacy_pointer_surface = window.wl_surface().is_none().then_some(hit);
+        Self::X11 {
+            window: Box::new(window),
+            legacy_pointer_surface,
+        }
     }
 
     pub(crate) fn wl_surface_owned(&self) -> Option<WlSurface> {
@@ -59,7 +74,7 @@ impl KeyboardFocusTarget {
     pub(crate) fn xwm_id(&self) -> Option<smithay::xwayland::xwm::XwmId> {
         match self {
             Self::Wayland(_) => None,
-            Self::X11(surface) => surface.xwm_id(),
+            Self::X11 { window, .. } => window.xwm_id(),
         }
     }
 }
@@ -68,7 +83,10 @@ impl IsAlive for KeyboardFocusTarget {
     fn alive(&self) -> bool {
         match self {
             Self::Wayland(surface) => surface.alive(),
-            Self::X11(surface) => surface.as_ref().alive(),
+            Self::X11 {
+                window,
+                legacy_pointer_surface,
+            } => window.alive() && legacy_pointer_surface.as_ref().is_none_or(IsAlive::alive),
         }
     }
 }
@@ -77,7 +95,13 @@ impl WaylandFocus for KeyboardFocusTarget {
     fn wl_surface(&self) -> Option<Cow<'_, WlSurface>> {
         match self {
             Self::Wayland(surface) => surface.wl_surface(),
-            Self::X11(surface) => surface.as_ref().wl_surface().map(Cow::Owned),
+            Self::X11 {
+                window,
+                legacy_pointer_surface,
+            } => legacy_pointer_surface
+                .as_ref()
+                .map(Cow::Borrowed)
+                .or_else(|| window.wl_surface().map(Cow::Owned)),
         }
     }
 }
@@ -92,8 +116,8 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
     ) {
         match self {
             Self::Wayland(surface) => KeyboardTarget::enter(surface, seat, state, keys, serial),
-            Self::X11(surface) => {
-                KeyboardTarget::enter(surface.as_ref(), seat, state, keys, serial)
+            Self::X11 { window, .. } => {
+                KeyboardTarget::enter(window.as_ref(), seat, state, keys, serial)
             }
         }
     }
@@ -101,7 +125,7 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
     fn leave(&self, seat: &Seat<State>, state: &mut State, serial: Serial) {
         match self {
             Self::Wayland(surface) => KeyboardTarget::leave(surface, seat, state, serial),
-            Self::X11(surface) => KeyboardTarget::leave(surface.as_ref(), seat, state, serial),
+            Self::X11 { window, .. } => KeyboardTarget::leave(window.as_ref(), seat, state, serial),
         }
     }
 
@@ -118,8 +142,8 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
             Self::Wayland(surface) => {
                 KeyboardTarget::key(surface, seat, state, key, key_state, serial, time)
             }
-            Self::X11(surface) => {
-                KeyboardTarget::key(surface.as_ref(), seat, state, key, key_state, serial, time)
+            Self::X11 { window, .. } => {
+                KeyboardTarget::key(window.as_ref(), seat, state, key, key_state, serial, time)
             }
         }
     }
@@ -136,8 +160,8 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
             Self::Wayland(surface) => {
                 KeyboardTarget::key_repeat(surface, seat, state, key, serial, time)
             }
-            Self::X11(surface) => {
-                KeyboardTarget::key_repeat(surface.as_ref(), seat, state, key, serial, time)
+            Self::X11 { window, .. } => {
+                KeyboardTarget::key_repeat(window.as_ref(), seat, state, key, serial, time)
             }
         }
     }
@@ -153,8 +177,8 @@ impl KeyboardTarget<State> for KeyboardFocusTarget {
             Self::Wayland(surface) => {
                 KeyboardTarget::modifiers(surface, seat, state, modifiers, serial)
             }
-            Self::X11(surface) => {
-                KeyboardTarget::modifiers(surface.as_ref(), seat, state, modifiers, serial)
+            Self::X11 { window, .. } => {
+                KeyboardTarget::modifiers(window.as_ref(), seat, state, modifiers, serial)
             }
         }
     }
@@ -175,8 +199,11 @@ impl From<PopupKind> for KeyboardFocusTarget {
 macro_rules! delegate_pointer {
     ($self:ident, $method:ident($($arg:ident),*)) => {
         match $self {
-            KeyboardFocusTarget::Wayland(surface) => PointerTarget::$method(surface, $($arg),*),
-            KeyboardFocusTarget::X11(surface) => PointerTarget::$method(surface.as_ref(), $($arg),*),
+            KeyboardFocusTarget::Wayland(surface) | KeyboardFocusTarget::X11 {
+                legacy_pointer_surface: Some(surface),
+                ..
+            } => PointerTarget::$method(surface, $($arg),*),
+            KeyboardFocusTarget::X11 { window, .. } => PointerTarget::$method(window.as_ref(), $($arg),*),
         }
     };
 }
@@ -290,7 +317,7 @@ macro_rules! delegate_touch {
     ($self:ident, $method:ident($($arg:ident),*)) => {
         match $self {
             KeyboardFocusTarget::Wayland(surface) => TouchTarget::$method(surface, $($arg),*),
-            KeyboardFocusTarget::X11(surface) => TouchTarget::$method(surface.as_ref(), $($arg),*),
+            KeyboardFocusTarget::X11 { window, .. } => TouchTarget::$method(window.as_ref(), $($arg),*),
         }
     };
 }
