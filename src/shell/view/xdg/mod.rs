@@ -161,7 +161,7 @@ impl XdgView {
     }
 
     pub(super) fn send_configure(&self) {
-        self.surface.send_configure();
+        let _ = self.resend_configure();
     }
 
     pub(super) fn resend_configure(&self) -> Option<Serial> {

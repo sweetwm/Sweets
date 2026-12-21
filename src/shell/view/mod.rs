@@ -328,27 +328,29 @@ impl View {
 
     pub(super) fn commit(
         &mut self,
+        was_mapped: bool,
         initial_target: Option<LayoutRect>,
         active: bool,
         maximized: bool,
         fullscreen: bool,
     ) -> bool {
-        self.backend.ensure_initial_configure(ViewConfiguration {
-            target: initial_target,
-            active,
-            maximized,
-            fullscreen,
-            resizing: false,
-            minimized: false,
-            stacking: crate::desktop::StackingClass::Normal,
-            urgent: false,
-        });
-
-        self.backend.refresh_icon();
-
         let mapped =
             with_renderer_surface_state(self.root_surface(), |state| state.buffer().is_some())
                 .unwrap_or(false);
+        if self.is_x11() || (!was_mapped && !mapped) {
+            self.backend.ensure_initial_configure(ViewConfiguration {
+                target: initial_target,
+                active,
+                maximized,
+                fullscreen,
+                resizing: false,
+                minimized: false,
+                stacking: crate::desktop::StackingClass::Normal,
+                urgent: false,
+            });
+        }
+
+        self.backend.refresh_icon();
         if mapped {
             self.backend.committed();
             self.mark_content_changed();
