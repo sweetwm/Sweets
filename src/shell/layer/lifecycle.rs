@@ -1,6 +1,6 @@
 use smithay::{
     backend::renderer::utils::with_renderer_surface_state,
-    desktop::{LayerSurface, layer_map_for_output},
+    desktop::LayerSurface,
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{IsAlive, Logical, Rectangle},
@@ -11,7 +11,7 @@ use smithay::{
 };
 use tracing::{info, trace};
 
-use super::{LayerCommit, LayerId, LayerRecord, LayerScene, config_layer};
+use super::{LayerCommit, LayerId, LayerRecord, LayerScene, arrange::unmap_layer, config_layer};
 
 impl LayerScene {
     pub(crate) fn add(
@@ -184,7 +184,7 @@ impl LayerScene {
             if record.in_map
                 && let Some(previous) = record.resolved_output.take()
             {
-                layer_map_for_output(&previous).unmap_layer(&record.surface);
+                unmap_layer(&previous, &record.surface);
                 record.in_map = false;
             }
             record.resolved_output.clone_from(&desired);
@@ -273,7 +273,7 @@ impl LayerScene {
         if record.in_map
             && let Some(output) = &output
         {
-            layer_map_for_output(output).unmap_layer(&record.surface);
+            unmap_layer(output, &record.surface);
         }
         if self.on_demand_focus == Some(record.id) {
             self.on_demand_focus = None;

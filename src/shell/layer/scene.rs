@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use smithay::{
     desktop::{
         LayerSurface, PopupKind, PopupManager, WindowSurfaceType, find_popup_root_surface,
-        get_popup_toplevel_coords, layer_map_for_output, utils::under_from_surface_tree,
+        get_popup_toplevel_coords, utils::under_from_surface_tree,
     },
     output::Output,
     reexports::wayland_server::protocol::wl_surface::WlSurface,
@@ -14,7 +14,9 @@ use smithay::{
     },
 };
 
-use super::{LayerRecord, LayerScene, LayerScenePart, lifecycle::surface_is_mapped};
+use super::{
+    LayerRecord, LayerScene, LayerScenePart, arrange::layer_map, lifecycle::surface_is_mapped,
+};
 use crate::{
     capture::ScenePurpose,
     layout::LayoutRect,
@@ -36,7 +38,7 @@ impl LayerScene {
             .iter()
             .find(|record| record.mapped && record.surface.wl_surface() == surface)?;
         let output = record.resolved_output.as_ref()?;
-        let map = layer_map_for_output(output);
+        let map = layer_map(output);
         let geometry = map.layer_geometry(&record.surface)?;
         Some((
             Rectangle::new(
@@ -52,7 +54,7 @@ impl LayerScene {
         let mut placed = Vec::new();
         for layer in layers {
             for output in self.active_outputs() {
-                let map = layer_map_for_output(&output);
+                let map = layer_map(&output);
                 for surface in map.layers_on(*layer).rev() {
                     let Some(record) = self
                         .records
@@ -387,7 +389,7 @@ pub(super) fn popup_constraint(
         .iter()
         .find(|record| record.mapped && record.surface.wl_surface() == &root)?;
     let output = record.resolved_output.as_ref()?;
-    let map = layer_map_for_output(output);
+    let map = layer_map(output);
     let geometry = map.layer_geometry(&record.surface)?;
     let root_location = layer_root_location(output, &record.surface, geometry);
     let parent_location = root_location + get_popup_toplevel_coords(&popup);
@@ -580,7 +582,7 @@ fn layer_blur_element(
         record.blur_commit.increment();
     }
     let alpha_mask = parameters.blur_ignore_alpha.and_then(|threshold| {
-        let arranged = layer_map_for_output(output).layer_geometry(&record.surface)?;
+        let arranged = layer_map(output).layer_geometry(&record.surface)?;
         Some(SceneBlurAlphaMask {
             image: crate::shell::ImageId::Layer(record.id()),
             source: SceneBlurAlphaSource::Live {

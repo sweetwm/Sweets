@@ -67,6 +67,9 @@ impl WlrLayerShellHandler for State {
         if let Some(constraint) = self.layers.popup_constraint(&popup) {
             self.shell.apply_popup_constraint(&popup, constraint);
         }
+        if let Some(output) = self.output_for_surface(parent.wl_surface()) {
+            crate::protocol::surface::state::sync_surface_tree_state(popup.wl_surface(), &output);
+        }
         self.sync_surface_output_membership();
         self.repair_pointer();
         self.redraw_requested = true;

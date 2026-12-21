@@ -1,4 +1,7 @@
-use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
+use smithay::{
+    desktop::utils::with_surfaces_surface_tree,
+    reexports::wayland_server::protocol::wl_surface::WlSurface,
+};
 
 use crate::shell::ShellState;
 
@@ -6,6 +9,7 @@ pub(crate) struct SurfaceOutputAssignment {
     pub(crate) surface: WlSurface,
     pub(crate) entered: Vec<String>,
     pub(crate) preferred: Option<String>,
+    pub(crate) includes_subsurfaces: bool,
 }
 
 impl SurfaceOutputAssignment {
@@ -14,6 +18,15 @@ impl SurfaceOutputAssignment {
             surface,
             entered,
             preferred,
+            includes_subsurfaces: false,
+        }
+    }
+
+    pub(crate) fn for_each_surface(&self, mut visit: impl FnMut(&WlSurface)) {
+        if self.includes_subsurfaces {
+            with_surfaces_surface_tree(&self.surface, |surface, _| visit(surface));
+        } else {
+            visit(&self.surface);
         }
     }
 }

@@ -1,6 +1,7 @@
 use std::cell::Cell;
 
 use smithay::{
+    desktop::utils::with_surfaces_surface_tree,
     output::Output,
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::Rectangle,
@@ -27,6 +28,12 @@ impl State {
         }
     }
 
+    pub(in crate::protocol) fn leave_surface_tree_outputs(&self, root: &WlSurface) {
+        if root.is_alive() {
+            with_surfaces_surface_tree(root, |surface, _| self.leave_surface_outputs(surface));
+        }
+    }
+
     pub(crate) fn sync_surface_output_membership(&self) {
         for assignment in self.surface_output_assignments() {
             let assigned_output = self
@@ -38,11 +45,14 @@ impl State {
                 .map(|output| output.output.clone());
             for output in &self.outputs {
                 let output_name = output.output.name();
-                if assignment.entered.contains(&output_name) {
-                    output.output.enter(&assignment.surface);
-                } else {
-                    output.output.leave(&assignment.surface);
-                }
+                let entered = assignment.entered.contains(&output_name);
+                assignment.for_each_surface(|surface| {
+                    if entered {
+                        output.output.enter(surface);
+                    } else {
+                        output.output.leave(surface);
+                    }
+                });
             }
             if let Some(output) = assigned_output {
                 sync_surface_tree_state(&assignment.surface, &output);
@@ -59,7 +69,9 @@ impl State {
         surface: &WlSurface,
         parent: &WlSurface,
     ) {
-        if let Some(output) = self.output_for_surface(parent) {
+        if self.layers.surface_is_visible(parent) {
+            self.sync_surface_output_membership();
+        } else if let Some(output) = self.output_for_surface(parent) {
             sync_surface_state(surface, &output);
         }
     }

@@ -39,7 +39,7 @@ impl LayerScenePart {
     }
 }
 
-use crate::shell::{PopupConstraint, SceneBlur};
+use crate::shell::{PopupConstraint, SceneBlur, SurfaceOutputAssignment};
 use sweets_config::{
     LayerAppearance, LayerIdentity, LayerKind, LayerRule, resolve_layer_appearance,
 };
@@ -334,14 +334,32 @@ impl LayerScene {
         }
     }
 
-    pub(crate) fn surface_output_assignments(&self) -> Vec<(WlSurface, Option<String>)> {
+    pub(crate) fn surface_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
         let mut assignments = Vec::new();
         for record in &self.records {
             let output = record.resolved_output.as_ref().map(Output::name);
-            assignments.push((record.surface.wl_surface().clone(), output.clone()));
+            let mut root = SurfaceOutputAssignment::new(
+                record.surface.wl_surface().clone(),
+                output.iter().cloned().collect(),
+                output.clone(),
+            );
+            root.includes_subsurfaces = record.in_map;
+            assignments.push(root);
             assignments.extend(
-                PopupManager::popups_for_surface(record.surface.wl_surface())
-                    .map(|(popup, _)| (popup.wl_surface().clone(), output.clone())),
+                PopupManager::popups_for_surface(record.surface.wl_surface()).map(|(popup, _)| {
+                    let surface = popup.wl_surface();
+                    let mut assignment = SurfaceOutputAssignment::new(
+                        surface.clone(),
+                        output
+                            .iter()
+                            .filter(|_| record.mapped && lifecycle::surface_is_mapped(surface))
+                            .cloned()
+                            .collect(),
+                        output.clone(),
+                    );
+                    assignment.includes_subsurfaces = true;
+                    assignment
+                }),
             );
         }
         assignments
