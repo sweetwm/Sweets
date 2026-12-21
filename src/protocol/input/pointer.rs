@@ -930,11 +930,10 @@ impl State {
         self.input.pointer_target_root = target_root;
         let focus = target.as_ref().and_then(|target| {
             target.surface.clone().map(|surface| {
-                let focus = self
-                    .shell
-                    .x11_surface_for_root(&target.focus_surface)
-                    .map(super::KeyboardFocusTarget::x11)
-                    .unwrap_or_else(|| super::KeyboardFocusTarget::wayland(surface));
+                let focus = match self.shell.x11_surface_for_root(&target.focus_surface) {
+                    Some(window) => super::KeyboardFocusTarget::x11_pointer(window, surface),
+                    None => super::KeyboardFocusTarget::wayland(surface),
+                };
                 (focus, target.location)
             })
         });
