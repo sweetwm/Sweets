@@ -770,7 +770,6 @@ fn handle_event_with_transform<I: InputBackend>(
         InputEvent::DeviceRemoved { device } => {
             state.input_state().cancel_binding_hold();
             keyboard_device_removed(state, &device);
-            state.retire_pointer_buttons(&PointerButtonSource::Physical(device.id()));
             state.pointer_device_removed();
             None
         }
