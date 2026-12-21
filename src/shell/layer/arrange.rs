@@ -1,5 +1,7 @@
+use std::sync::MutexGuard;
+
 use smithay::{
-    desktop::layer_map_for_output,
+    desktop::{LayerMap, LayerSurface, layer_map_for_output},
     output::Output,
     utils::{Logical, Rectangle},
 };
@@ -12,7 +14,7 @@ impl LayerScene {
         outputs
             .iter()
             .map(|output| {
-                let zone = layer_map_for_output(output).non_exclusive_zone();
+                let zone = layer_map(output).non_exclusive_zone();
                 let location = output.current_location() + zone.loc;
                 (
                     output.name(),
@@ -29,8 +31,7 @@ impl LayerScene {
         let Some(output) = self.records[index].resolved_output.clone() else {
             return Ok(());
         };
-        layer_map_for_output(&output)
-            .map_layer(&self.records[index].surface)
+        update_layer_map(&output, |map| map.map_layer(&self.records[index].surface))
             .map_err(|error| error.to_string())?;
         // Smithay stacks each new map above the surfaces already in its layer map
         self.map_order = self.map_order.saturating_add(1);
@@ -46,7 +47,7 @@ impl LayerScene {
         }
         let output = self.records[index].resolved_output.clone();
         if let Some(output) = &output {
-            layer_map_for_output(output).unmap_layer(&self.records[index].surface);
+            unmap_layer(output, &self.records[index].surface);
         }
         self.records[index].in_map = false;
         self.records[index].geometry = None;
@@ -56,13 +57,13 @@ impl LayerScene {
     }
 
     pub(super) fn arrange_output(&mut self, output: &Output) {
-        layer_map_for_output(output).arrange();
+        update_layer_map(output, LayerMap::arrange);
         self.refresh_output_geometry(output);
     }
 
     pub(super) fn refresh_output_geometry(&mut self, output: &Output) {
         let geometries = {
-            let map = layer_map_for_output(output);
+            let map = layer_map(output);
             self.records
                 .iter()
                 .filter(|record| record.in_map && record.resolved_output.as_ref() == Some(output))
@@ -81,6 +82,40 @@ impl LayerScene {
             }
         }
     }
+}
+
+struct LayerLayoutOutput(Output);
+
+fn layout_output(output: &Output) -> &Output {
+    // Keep Smithay's unconditional arrange-time enters off the advertised output.
+    &output
+        .user_data()
+        .get_or_insert_threadsafe(|| {
+            LayerLayoutOutput(Output::new(output.name(), output.physical_properties()))
+        })
+        .0
+}
+
+pub(super) fn layer_map(output: &Output) -> MutexGuard<'_, LayerMap> {
+    layer_map_for_output(layout_output(output))
+}
+
+fn update_layer_map<T>(output: &Output, update: impl FnOnce(&mut LayerMap) -> T) -> T {
+    let layout = layout_output(output);
+    layout.change_current_state(
+        output.current_mode(),
+        Some(output.current_transform()),
+        Some(output.current_scale()),
+        None,
+    );
+    let result = update(&mut layer_map_for_output(layout));
+    layout.leave_all();
+    result
+}
+
+pub(super) fn unmap_layer(output: &Output, surface: &LayerSurface) {
+    update_layer_map(output, |map| map.unmap_layer(surface));
+    surface.with_surfaces(|surface, _| output.leave(surface));
 }
 
 /// places one arranged layer rectangle in the global coordinate space

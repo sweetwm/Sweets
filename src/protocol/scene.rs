@@ -495,12 +495,13 @@ impl State {
 
     pub(in crate::protocol) fn surface_output_assignments(&self) -> Vec<SurfaceOutputAssignment> {
         let mut assignments = self.shell.surface_output_assignments();
-        assignments.extend(
-            self.layers
-                .surface_output_assignments()
-                .into_iter()
-                .map(single_output_assignment),
-        );
+        let layers = self.layers.surface_output_assignments();
+        assignments.retain(|assignment| {
+            !layers
+                .iter()
+                .any(|layer| layer.surface == assignment.surface)
+        });
+        assignments.extend(layers);
         assignments.extend(
             self.input_method_surface_assignment()
                 .into_iter()

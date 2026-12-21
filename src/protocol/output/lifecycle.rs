@@ -113,7 +113,7 @@ impl State {
         for entry in previous {
             self.frame_diagnostics.output_retired(&entry.output.name());
             for assignment in self.surface_output_assignments() {
-                entry.output.leave(&assignment.surface);
+                assignment.for_each_surface(|surface| entry.output.leave(surface));
             }
             display.disable_global::<Self>(entry.global.clone());
             self.retired_output_globals.push(entry.global);

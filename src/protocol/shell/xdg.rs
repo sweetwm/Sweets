@@ -21,6 +21,11 @@ use super::State;
 impl State {
     pub(in crate::protocol) fn dismiss_popups_for_root(&mut self, root: &WlSurface) {
         self.end_popup_grab_for_root(root);
+        if self.layers.is_layer_root(root) {
+            for (popup, _) in PopupManager::popups_for_surface(root) {
+                self.leave_surface_tree_outputs(popup.wl_surface());
+            }
+        }
         loop {
             let Some((popup, _)) = PopupManager::popups_for_surface(root).last() else {
                 break;
@@ -81,6 +86,7 @@ impl XdgShellHandler for State {
         self.shell.add_popup(surface.clone(), positioner);
         if let Some(constraint) = self.layers.popup_constraint(&surface) {
             self.shell.apply_popup_constraint(&surface, constraint);
+            self.sync_surface_output_membership();
         }
     }
 
@@ -303,7 +309,7 @@ impl XdgShellHandler for State {
         let was_visible = self.surface_is_visible(surface.wl_surface());
         self.layers.remove_popup(surface.wl_surface());
         if let Some(surface) = self.shell.remove_popup(&surface) {
-            self.leave_surface_outputs(&surface);
+            self.leave_surface_tree_outputs(&surface);
             self.repair_pointer();
             self.redraw_requested |= was_visible;
         }
