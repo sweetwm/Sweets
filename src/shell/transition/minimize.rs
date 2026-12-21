@@ -28,11 +28,19 @@ impl ShellState {
             .collect()
     }
 
-    pub(in crate::shell) fn minimize_animation_is_admitted(&self) -> bool {
-        admit_minimize_animation(
-            self.presentation.is_active(),
-            self.resize_destination_is_materialized(),
-        )
+    pub(in crate::shell) fn minimize_animation_is_admitted(&self, id: ViewId) -> bool {
+        let transaction_active = self.presentation.is_active();
+        let destination_materialized = self.resize_destination_is_materialized();
+        let admitted = admit_minimize_animation(transaction_active, destination_materialized);
+        if !admitted {
+            tracing::debug!(
+                ?id,
+                transaction_active,
+                destination_materialized,
+                "window minimize or restore skipped because the presentation is not settled"
+            );
+        }
+        admitted
     }
 
     pub(in crate::shell) fn settle_minimize_transition(&mut self, id: ViewId) -> bool {
@@ -57,6 +65,10 @@ impl ShellState {
         if !self.desktop.is_visible(id)
             || !self.presentation_order().any(|candidate| candidate == id)
         {
+            tracing::debug!(
+                ?id,
+                "window minimize skipped because the window is not presented"
+            );
             return false;
         }
         let global = self.animations.window_minimize();
@@ -94,25 +106,36 @@ impl ShellState {
 
         let opening = self.take_open_fade_for_close(id);
         self.capture_resize_presentation();
-        let Some(source_rank) = self
-            .presentation_order()
-            .position(|candidate| candidate == id)
-        else {
-            return false;
-        };
-        let Some(output_name) = self.presented_output_name(id).map(str::to_owned) else {
+        let (Some(source_rank), Some(output_name)) = (
+            self.presentation_order()
+                .position(|candidate| candidate == id),
+            self.presented_output_name(id).map(str::to_owned),
+        ) else {
+            tracing::debug!(
+                ?id,
+                "window minimize skipped because the held scene has no source for it"
+            );
             return false;
         };
         let special = self.presented_is_special(id);
         let Some(captured) = self.capture_closing_visuals(id, &output_name, &opening) else {
+            tracing::debug!(
+                ?id,
+                "window minimize skipped because its image was not captured"
+            );
             return false;
         };
-        if self
+        let running = self
             .outgoing_of(OutgoingKind::is_minimizing)
             .filter(|presentation| presentation.output_name() == output_name)
-            .count()
-            >= MAX_RUNNING_MINIMIZES_PER_OUTPUT
-        {
+            .count();
+        if running >= MAX_RUNNING_MINIMIZES_PER_OUTPUT {
+            tracing::debug!(
+                ?id,
+                output = output_name,
+                running,
+                "window minimize skipped because its output already runs the most minimizes"
+            );
             return false;
         }
         let resolved = self.resolve_visibility(spec, opening.outer, &output_name, id);
@@ -239,9 +262,20 @@ impl ShellState {
                 let count = running
                     .entry(presentation.output_name().to_owned())
                     .or_default();
-                if *count >= MAX_RUNNING_MINIMIZES_PER_OUTPUT
-                    || !presentation.begin(VisibilityDirection::Out)
-                {
+                if *count >= MAX_RUNNING_MINIMIZES_PER_OUTPUT {
+                    tracing::debug!(
+                        id = ?presentation.view_id(),
+                        output = presentation.output_name(),
+                        running = *count,
+                        "window minimize dropped at handoff because its output already runs the most minimizes"
+                    );
+                    return false;
+                }
+                if !presentation.begin(VisibilityDirection::Out) {
+                    tracing::debug!(
+                        id = ?presentation.view_id(),
+                        "window minimize dropped at handoff because its animation no longer runs"
+                    );
                     return false;
                 }
                 *count += 1;

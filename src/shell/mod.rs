@@ -653,7 +653,7 @@ impl ShellState {
         if was_minimized || was_hidden || obscured_special || shared_slot {
             self.capture_resize_presentation();
         }
-        let animate_restore = if was_minimized && self.minimize_animation_is_admitted() {
+        let animate_restore = if was_minimized && self.minimize_animation_is_admitted(id) {
             self.mark_restore_fade(id)
         } else {
             if was_minimized {

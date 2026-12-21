@@ -29,6 +29,10 @@ impl ShellState {
     pub(in crate::shell) fn queue_special_workspace_transition(&mut self, showing: bool) {
         let spec = self.animations.special_workspace();
         if !self.animations.enabled() || !spec.enabled() || spec.duration().is_zero() {
+            tracing::debug!(
+                showing,
+                "special workspace will not animate: its animation is disabled"
+            );
             self.settle_special_workspace_transition();
             return;
         }
@@ -38,6 +42,10 @@ impl ShellState {
             self.presented_special_output()
         };
         let Some((output_name, output_bounds)) = context else {
+            tracing::debug!(
+                showing,
+                "special workspace will not animate: no output presents it"
+            );
             self.settle_special_workspace_transition();
             return;
         };

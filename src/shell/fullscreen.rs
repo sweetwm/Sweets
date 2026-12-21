@@ -291,7 +291,7 @@ impl ShellState {
             return (false, self.deliver_keyboard_focus());
         };
         self.capture_resize_presentation();
-        let animate_restore = if self.minimize_animation_is_admitted() {
+        let animate_restore = if self.minimize_animation_is_admitted(id) {
             self.mark_restore_fade(id)
         } else {
             self.settle_minimize_transition(id);
@@ -377,7 +377,7 @@ impl ShellState {
         if self.desktop.is_minimized(id) == minimized {
             return false;
         }
-        let admitted = self.minimize_animation_is_admitted();
+        let admitted = self.minimize_animation_is_admitted(id);
         if !admitted {
             self.settle_minimize_transition(id);
         }
