@@ -6,7 +6,9 @@ use smithay::{
     utils::{IsAlive, Logical, Rectangle},
     wayland::{
         compositor::with_states,
-        shell::wlr_layer::{LayerSurface as WlrLayerSurface, LayerSurfaceData},
+        shell::wlr_layer::{
+            KeyboardInteractivity, LayerSurface as WlrLayerSurface, LayerSurfaceData,
+        },
     },
 };
 use tracing::{info, trace};
@@ -128,6 +130,10 @@ impl LayerScene {
             redraw: record.mapped || previous.mapped || state_changed,
             root_mapped: !previous.mapped && record.mapped,
             root_unmapped: previous.mapped && !record.mapped,
+            lost_keyboard_interactivity: previous.mapped
+                && record.mapped
+                && previous.interactivity != KeyboardInteractivity::None
+                && record.keyboard_interactivity == KeyboardInteractivity::None,
         }
     }
 

@@ -22,6 +22,7 @@ pub(crate) struct MappedToplevel {
     pub(crate) surface: WlSurface,
     pub(crate) kind: ToplevelMapKind,
     pub(crate) dialog_like: bool,
+    pub(crate) x11_activation: Option<super::X11OpeningActivation>,
     pub(super) keep_selection: bool,
 }
 
@@ -302,6 +303,7 @@ impl ShellState {
                     surface: surface.clone(),
                     kind,
                     dialog_like,
+                    x11_activation: self.views[index].x11_opening_activation.take(),
                     keep_selection,
                 })
             }

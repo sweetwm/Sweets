@@ -173,6 +173,7 @@ pub(crate) struct LayerCommit {
     pub(crate) redraw: bool,
     pub(crate) root_mapped: bool,
     pub(crate) root_unmapped: bool,
+    pub(crate) lost_keyboard_interactivity: bool,
 }
 
 impl Default for LayerScene {
