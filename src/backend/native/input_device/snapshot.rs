@@ -133,6 +133,10 @@ impl EffectiveSettings {
     pub(super) fn ipc(&self) -> sweets_ipc::InputSettings {
         self.0.clone()
     }
+
+    pub(super) fn enabled(&self) -> Option<sweets_ipc::InputEnabled> {
+        self.0.enabled
+    }
 }
 
 /// the mode a switchable device is in, None when it cannot be disabled

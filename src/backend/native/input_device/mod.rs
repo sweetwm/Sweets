@@ -158,6 +158,10 @@ impl NativeInputDevice {
         self.capabilities.pointer && selector.matches(&self.name, true, self.touchpad)
     }
 
+    pub(super) fn effective_enabled(&self) -> Option<sweets_ipc::InputEnabled> {
+        self.effective.enabled()
+    }
+
     /// what the configuration and any live override resolve to, which is what
     /// a toggle flips rather than libinput's own view
     pub(super) fn resolved_enabled(
