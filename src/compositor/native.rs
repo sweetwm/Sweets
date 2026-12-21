@@ -6,7 +6,7 @@ use calloop::{
 };
 use smithay::backend::{
     drm::{DrmEvent, DrmEventMetadata, DrmEventTime},
-    input::{Device, InputEvent},
+    input::InputEvent,
     libinput::LibinputInputBackend,
     session::Event as SessionEvent,
     udev::UdevEvent,
@@ -179,7 +179,6 @@ impl State {
                 if let InputEvent::DeviceRemoved { device } = &event {
                     self.input_state().cancel_binding_hold();
                     input::keyboard_device_removed(self, device);
-                    self.retire_pointer_buttons(&input::PointerButtonSource::Physical(device.id()));
                     self.pointer_device_removed();
                 }
                 let leds = self.keyboard_led_state();
