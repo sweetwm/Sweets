@@ -20,7 +20,7 @@ mod relations;
 mod unmanaged;
 pub(in crate::shell) use coordinates::X11CoordinateSpace;
 pub(crate) use focus::X11FocusIntent;
-use properties::X11Properties;
+use properties::{PendingX11State, X11Properties};
 pub(super) use unmanaged::UnmanagedX11;
 pub(crate) use unmanaged::X11WindowId;
 
@@ -31,7 +31,7 @@ pub(super) struct PendingX11View {
     map_requested: bool,
     association_started: Option<Instant>,
     association_attempts: u8,
-    properties: X11Properties,
+    state_requests: PendingX11State,
     opening: Option<super::OpeningDecision>,
     /// `_NET_WM_ICON` the compositor's X11 reader resolved before this window
     /// had a view to hold it
@@ -71,7 +71,6 @@ impl ShellState {
             window = surface.window_id(),
             "recorded pending managed X11 window"
         );
-        let properties = X11Properties::capture(&surface);
         self.pending_x11.push(PendingX11View {
             id,
             surface,
@@ -79,7 +78,7 @@ impl ShellState {
             map_requested: false,
             association_started: None,
             association_attempts: 0,
-            properties,
+            state_requests: PendingX11State::default(),
             opening: None,
             icon: None,
         });
@@ -132,7 +131,8 @@ impl ShellState {
             return surface.wl_surface();
         };
         let id = self.pending_x11[index].id;
-        let properties = self.pending_x11[index].properties;
+        let properties =
+            X11Properties::capture(&surface).with_requests(self.pending_x11[index].state_requests);
         debug!(
             window,
             input_model = ?surface.input_model(),
