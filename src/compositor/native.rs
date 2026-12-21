@@ -18,7 +18,7 @@ use smithay::{
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
-    backend::{NativeBackend, NativeDrmSource, NativeSources},
+    backend::{NativeBackend, NativeDrmChange, NativeDrmSource, NativeSources},
     input,
 };
 
@@ -355,14 +355,21 @@ impl State {
         }
 
         log_udev_event(&event);
-        let source = match self.backend.native_mut() {
+        let change = match self.backend.native_mut() {
             Some(backend) => backend.handle_udev_event(event),
             None => return,
         };
-        if let Some(source) = source {
-            self.install_dynamic_drm_source(loop_handle, source);
-        }
+        let retired = match change {
+            Some(NativeDrmChange::Opened(source)) => {
+                self.install_dynamic_drm_source(loop_handle, source);
+                None
+            }
+            Some(NativeDrmChange::Retired(device)) => Some(device),
+            None => None,
+        };
         self.sync_backend_outputs();
+        // output sync releases the protocol's strong import FD before the broker close
+        drop(retired);
     }
 
     fn install_dynamic_drm_source(

@@ -32,8 +32,8 @@ pub(crate) use headless::HeadlessBackend;
 pub(crate) use mode::{BackendMode, headless_output_specs};
 pub(crate) use native::RetiredDrmDevice;
 pub(crate) use native::{
-    NativeBackend, NativeBackendError, NativeDrmSource, NativeRenderStatus, NativeRenderTarget,
-    NativeSources, TearingObservation,
+    NativeBackend, NativeBackendError, NativeDrmChange, NativeDrmSource, NativeRenderStatus,
+    NativeRenderTarget, NativeSources, TearingObservation,
 };
 pub(crate) use nested::NestedBackend;
 pub(crate) use output_config::{AdvertisedMode, OutputConfigError, OutputHeadSnapshot};
