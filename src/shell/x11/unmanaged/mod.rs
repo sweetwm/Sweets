@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use smithay::{
-    reexports::wayland_server::protocol::wl_surface::WlSurface,
+    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
     utils::{Logical, Rectangle},
     xwayland::{X11Surface, xwm::Reorder},
 };
@@ -127,6 +127,7 @@ impl ShellState {
         window.surface = surface;
         window.root = Some(root.clone());
         window.legacy_association.attempts = 0;
+        window.legacy_association.retired_root = None;
         window.mapped.then_some(root)
     }
 
@@ -238,6 +239,9 @@ impl ShellState {
             .iter_mut()
             .find(|window| window.id == id)?;
         let root = window.root.take();
+        if let Some(root) = &root {
+            window.legacy_association.retired_root = Some(root.downgrade());
+        }
         window.mapped = false;
         window.legacy_association.started = None;
         self.unmanaged_focus.retain(|focused| *focused != id);

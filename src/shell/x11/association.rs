@@ -1,6 +1,10 @@
 use std::time::{Duration, Instant};
 
-use smithay::xwayland::X11Surface;
+use smithay::{
+    reexports::wayland_server::{Weak, protocol::wl_surface::WlSurface},
+    xwayland::X11Surface,
+};
+use tracing::debug;
 
 use crate::shell::ShellState;
 
@@ -11,6 +15,7 @@ const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
 pub(super) struct LegacyAssociation {
     pub(super) started: Option<Instant>,
     pub(super) attempts: u8,
+    pub(super) retired_root: Option<Weak<WlSurface>>,
 }
 
 impl LegacyAssociation {
@@ -48,6 +53,17 @@ impl LegacyAssociation {
         }
         let id = legacy_surface_id()?;
         if committed_surface.is_some_and(|committed| committed != id) {
+            return None;
+        }
+        if self
+            .retired_root
+            .as_ref()
+            .is_some_and(|root| root.id().protocol_id() == id && root.is_alive())
+        {
+            debug!(
+                surface_id = id,
+                "ignored the previous root of a remapped X11 window"
+            );
             return None;
         }
         self.attempts += 1;
@@ -109,9 +125,33 @@ impl ShellState {
 
 #[cfg(test)]
 mod tests {
-    use std::time::{Duration, Instant};
+    use std::{
+        os::unix::net::UnixStream,
+        sync::Arc,
+        time::{Duration, Instant},
+    };
+
+    use smithay::reexports::wayland_server::{
+        Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
+        protocol::wl_surface::{self, WlSurface},
+    };
 
     use super::LegacyAssociation;
+
+    struct TestDisplay;
+
+    impl Dispatch<WlSurface, ()> for TestDisplay {
+        fn request(
+            _: &mut Self,
+            _: &Client,
+            _: &WlSurface,
+            _: wl_surface::Request,
+            _: &(),
+            _: &DisplayHandle,
+            _: &mut DataInit<'_, Self>,
+        ) {
+        }
+    }
 
     #[test]
     fn both_selectors_enforce_the_same_deadline_and_attempt_limit() {
@@ -139,6 +179,7 @@ mod tests {
         let mut retry = LegacyAssociation {
             started: Some(now),
             attempts: 7,
+            ..LegacyAssociation::default()
         };
 
         assert_eq!(retry.take_attempt(false, now, None, || None), None);
@@ -148,5 +189,36 @@ mod tests {
             Some(17)
         );
         assert_eq!(retry.take_attempt(false, now, None, || Some(17)), None);
+    }
+
+    #[test]
+    fn retired_surface_blocks_only_while_the_resource_is_alive() {
+        let display = Display::<TestDisplay>::new().expect("private Wayland display");
+        let mut handle = display.handle();
+        let (connection, _peer) = UnixStream::pair().expect("socket pair");
+        let client = handle
+            .insert_client(connection, Arc::new(()))
+            .expect("test client");
+        let old_root = client
+            .create_resource::<WlSurface, _, TestDisplay>(&handle, 1, ())
+            .expect("retired surface");
+        let id = old_root.id().protocol_id();
+        let now = Instant::now();
+        let mut retry = LegacyAssociation {
+            started: Some(now),
+            attempts: 7,
+            retired_root: Some(old_root.downgrade()),
+        };
+
+        assert_eq!(retry.take_attempt(false, now, None, || Some(id)), None);
+        assert_eq!(retry.take_attempt(false, now, Some(id), || Some(id)), None);
+        handle
+            .backend_handle()
+            .destroy_object::<TestDisplay>(&old_root.id())
+            .expect("destroy retired surface");
+        assert_eq!(
+            retry.take_attempt(false, now, Some(id), || Some(id)),
+            Some(id)
+        );
     }
 }
