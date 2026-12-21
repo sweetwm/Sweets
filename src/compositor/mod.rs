@@ -210,7 +210,7 @@ pub(crate) struct RuntimeData {
     session_timer: Option<RegistrationToken>,
     scratchpad_timer: Option<(RegistrationToken, Instant)>,
     native_recovery: native_recovery::NativeRecovery,
-    native_queue_retry_timer: Option<RegistrationToken>,
+    native_queue_retry_timer: Option<(RegistrationToken, Instant)>,
     native_sources: Option<native::NativeSourceTokens>,
     pub(crate) shutdown_requested: bool,
     fatal_error: Option<RuntimeError>,

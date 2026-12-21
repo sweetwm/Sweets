@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::{
     backend::{
         allocator::dmabuf::Dmabuf, drm::compositor::Submission, renderer::gles::GlesMapping,
@@ -76,19 +78,24 @@ impl NativeBackend {
         true
     }
 
-    pub(crate) fn permit_queue_retries(&mut self) {
-        for device in self.devices.values_mut() {
-            device.permit_queue_retries();
+    pub(crate) fn permit_due_queue_retries(&mut self, now: Instant) -> bool {
+        let mut due = false;
+        for output in self
+            .devices
+            .values_mut()
+            .flat_map(|device| device.outputs_mut())
+        {
+            due |= output.permit_queue_retry(now);
         }
+        due
     }
 
-    pub(crate) fn queue_retry_outputs(&self) -> Vec<Output> {
+    pub(crate) fn next_queue_retry_deadline(&self) -> Option<Instant> {
         self.devices
             .values()
             .flat_map(|device| device.outputs())
-            .filter(|output| output.queue_retry_waiting())
-            .map(|output| output.output().clone())
-            .collect()
+            .filter_map(|output| output.queue_retry_deadline())
+            .min()
     }
 
     pub(crate) fn output_render_ready(&self, output: &Output) -> bool {
