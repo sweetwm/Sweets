@@ -6,8 +6,8 @@ use std::{
 use smithay::{
     backend::renderer::element::RenderElementStates,
     desktop::utils::with_surfaces_surface_tree,
-    reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
-    wayland::compositor::{SurfaceAttributes, with_states},
+    reexports::wayland_server::{DisplayHandle, Resource, protocol::wl_surface::WlSurface},
+    wayland::compositor::{BufferAssignment, Cacheable, SurfaceAttributes, with_states},
 };
 use tracing::info;
 
@@ -30,10 +30,30 @@ struct OutputCycle {
 
 #[derive(Default)]
 struct SurfacePipelineState {
-    pending_buffer_commit: Cell<bool>,
     buffer_sequence: Cell<u64>,
-    last_buffer_commit_at: RefCell<Option<Instant>>,
+    last_buffer_commit_at: Cell<Option<Instant>>,
     last_submitted_buffers: RefCell<Vec<(OutputCycle, u64)>>,
+}
+
+#[derive(Default)]
+enum BufferCommit {
+    #[default]
+    Unchanged,
+    Attached(Instant),
+    Removed,
+}
+
+impl Cacheable for BufferCommit {
+    fn commit(&mut self, _: &DisplayHandle) -> Self {
+        std::mem::take(self)
+    }
+
+    fn merge_into(self, into: &mut Self, _: &DisplayHandle) {
+        // Match Smithay's buffer assignment when synchronized commits coalesce.
+        if !matches!(self, Self::Unchanged) {
+            *into = self;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -208,17 +228,13 @@ impl FrameDiagnostics {
             return;
         }
         with_states(surface, |states| {
-            let buffer_commit = states
-                .cached_state
-                .get::<SurfaceAttributes>()
-                .pending()
-                .buffer
-                .is_some();
-            states
-                .data_map
-                .get_or_insert(SurfacePipelineState::default)
-                .pending_buffer_commit
-                .set(buffer_commit);
+            let mut attributes = states.cached_state.get::<SurfaceAttributes>();
+            let buffer_commit = match attributes.pending().buffer {
+                Some(BufferAssignment::NewBuffer(_)) => BufferCommit::Attached(Instant::now()),
+                Some(BufferAssignment::Removed) => BufferCommit::Removed,
+                None => return,
+            };
+            *states.cached_state.get::<BufferCommit>().pending() = buffer_commit;
         });
     }
 
@@ -231,17 +247,21 @@ impl FrameDiagnostics {
         if !self.enabled {
             return;
         }
-        let now = Instant::now();
         let buffer_commit = with_states(surface, |states| {
+            let change = std::mem::take(states.cached_state.get::<BufferCommit>().current());
+            let committed_at = match change {
+                BufferCommit::Unchanged => return false,
+                BufferCommit::Attached(committed_at) => Some(committed_at),
+                BufferCommit::Removed => None,
+            };
             let pipeline = states.data_map.get_or_insert(SurfacePipelineState::default);
-            let buffer_commit = pipeline.pending_buffer_commit.replace(false);
-            if buffer_commit {
+            if committed_at.is_some() {
                 pipeline
                     .buffer_sequence
-                    .set(pipeline.buffer_sequence.get().wrapping_add(1));
-                pipeline.last_buffer_commit_at.replace(Some(now));
+                    .set(pipeline.buffer_sequence.get().wrapping_add(1).max(1));
             }
-            buffer_commit
+            pipeline.last_buffer_commit_at.set(committed_at);
+            true
         });
         if let Some(source) = self.source_mut(surface) {
             source.commits = source.commits.saturating_add(1);
@@ -315,13 +335,14 @@ impl FrameDiagnostics {
             let pipeline = surface_data
                 .data_map
                 .get_or_insert(SurfacePipelineState::default);
-            let buffer_sequence = pipeline.buffer_sequence.get();
+            let buffer_committed_at = pipeline.last_buffer_commit_at.get();
+            let buffer_sequence = buffer_committed_at.map_or(0, |_| pipeline.buffer_sequence.get());
             let mut submitted = pipeline.last_submitted_buffers.borrow_mut();
             let fresh_buffer = record_submitted_buffer(&mut submitted, &cycle, buffer_sequence);
             samples.push(PendingSurfacePresentation {
                 source,
                 fresh_buffer,
-                buffer_committed_at: *pipeline.last_buffer_commit_at.borrow(),
+                buffer_committed_at,
             });
         });
 
@@ -663,12 +684,36 @@ fn format_pending_outputs(outputs: &[PendingOutputFrame]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
+
+    use smithay::{reexports::wayland_server::Display, wayland::compositor::Cacheable};
 
     use super::{
-        FrameDiagnostics, LatencyStats, MAX_OUTPUT_CYCLES_PER_SURFACE, OutputCycle,
+        BufferCommit, FrameDiagnostics, LatencyStats, MAX_OUTPUT_CYCLES_PER_SURFACE, OutputCycle,
         PendingOutputFrame, record_submitted_buffer,
     };
+
+    #[test]
+    fn coalesced_commits_keep_the_last_buffer_assignment_and_its_time() {
+        let display = Display::<()>::new()
+            .expect("private Wayland display")
+            .handle();
+        let first = Instant::now();
+        let second = first + Duration::from_millis(10);
+        let mut applied = BufferCommit::default();
+        let mut pending = BufferCommit::Attached(first);
+
+        pending.commit(&display).merge_into(&mut applied, &display);
+        pending.commit(&display).merge_into(&mut applied, &display);
+        assert!(matches!(applied, BufferCommit::Attached(at) if at == first));
+
+        BufferCommit::Attached(second).merge_into(&mut applied, &display);
+        assert!(matches!(applied, BufferCommit::Attached(at) if at == second));
+
+        BufferCommit::Removed.merge_into(&mut applied, &display);
+        BufferCommit::Unchanged.merge_into(&mut applied, &display);
+        assert!(matches!(applied, BufferCommit::Removed));
+    }
 
     #[test]
     fn output_reconnect_advances_the_diagnostic_generation() {
