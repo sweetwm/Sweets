@@ -236,7 +236,8 @@ impl ShellState {
         let active = self.desktop.focused() == Some(id);
         let maximized = self.desktop.is_maximized(id);
         let fullscreen = self.desktop.is_fullscreen(id);
-        let mapped = self.views[index].commit(initial_target, active, maximized, fullscreen);
+        let mapped =
+            self.views[index].commit(was_mapped, initial_target, active, maximized, fullscreen);
         let committed_size = self.views[index].committed_size();
 
         match (was_mapped, mapped) {
