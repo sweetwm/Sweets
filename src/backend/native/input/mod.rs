@@ -279,12 +279,24 @@ impl NativeBackend {
             }
         }
         self.reapply_input_config();
-        // read the outcome back, since a broader selector's override may still
-        // apply to the same devices
-        let enabled = self.selector_delivers(selector);
+        use sweets_ipc::InputEnabled;
+        let (mut enabled, mut disabled, mut conditional, mut unsupported) = (0, 0, 0, 0);
+        for device in self.selected_devices(selector) {
+            match device.effective_enabled() {
+                Some(InputEnabled::Enabled) => enabled += 1,
+                Some(InputEnabled::Disabled) => disabled += 1,
+                Some(InputEnabled::DisabledOnExternalMouse) => conditional += 1,
+                None => unsupported += 1,
+            }
+        }
         info!(
             selector = selector.as_str(),
-            enabled, matched, "toggled native input devices"
+            enabled_devices = enabled,
+            disabled_devices = disabled,
+            disabled_on_external_mouse_devices = conditional,
+            unsupported_devices = unsupported,
+            matched,
+            "read back native input modes after toggle"
         );
     }
 
@@ -297,7 +309,7 @@ impl NativeBackend {
             .filter(move |record| record.matches(selector))
     }
 
-    /// whether any device a selector names can still deliver input
+    /// whether any device a selector names is configured to deliver input
     fn selector_delivers(&self, selector: &InputSelector) -> bool {
         self.selected_devices(selector).any(|record| {
             record
