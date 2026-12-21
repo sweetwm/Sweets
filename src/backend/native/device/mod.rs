@@ -286,12 +286,6 @@ impl NativeDrmDevice {
         }
     }
 
-    pub(super) fn permit_queue_retries(&mut self) {
-        for output in &mut self.outputs {
-            output.permit_queue_retry();
-        }
-    }
-
     pub(super) fn output_for_crtc_mut(&mut self, crtc: CrtcHandle) -> Option<&mut NativeOutput> {
         self.outputs.iter_mut().find(|output| output.crtc() == crtc)
     }

@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use smithay::{
     backend::{
         allocator::{
@@ -124,22 +126,28 @@ const QUEUE_RETRY_LIMIT: u8 = 3;
 #[derive(Default)]
 struct QueueRecovery {
     consecutive_failures: u8,
-    waiting_for_timer: bool,
+    deadline: Option<Instant>,
 }
 
 impl QueueRecovery {
     fn is_waiting(&self) -> bool {
-        self.waiting_for_timer
+        self.deadline.is_some()
     }
 
-    fn permit_retry(&mut self) {
-        self.waiting_for_timer = false;
+    fn permit_retry(&mut self, now: Instant) -> bool {
+        if self.deadline.is_some_and(|deadline| deadline <= now) {
+            self.deadline = None;
+            return true;
+        }
+        false
     }
 
-    fn record_failure(&mut self) -> Option<u8> {
+    fn record_failure(&mut self, deadline: Instant) -> Option<u8> {
         self.consecutive_failures = self.consecutive_failures.saturating_add(1);
-        self.waiting_for_timer = self.consecutive_failures <= QUEUE_RETRY_LIMIT;
-        self.waiting_for_timer.then_some(self.consecutive_failures)
+        let attempt =
+            (self.consecutive_failures <= QUEUE_RETRY_LIMIT).then_some(self.consecutive_failures);
+        self.deadline = attempt.map(|_| deadline);
+        attempt
     }
 
     fn confirm_progress(&mut self) -> u8 {
@@ -150,7 +158,7 @@ impl QueueRecovery {
 
     fn reset(&mut self) {
         self.consecutive_failures = 0;
-        self.waiting_for_timer = false;
+        self.deadline = None;
     }
 }
 
@@ -769,7 +777,11 @@ impl NativeOutput {
         self.redraw_pending = true;
         // smithay consumes the prepared frame before submitting it to KMS, so
         // the clock retry must render a fresh frame instead of re-queueing.
-        let Some(attempt) = self.queue_recovery.record_failure() else {
+        let interval = crate::frame::refresh_interval(OutputMode::from(self.mode).refresh);
+        let Some(attempt) = self
+            .queue_recovery
+            .record_failure(Instant::now() + interval)
+        else {
             return Err(source);
         };
         warn!(
@@ -801,12 +813,12 @@ impl NativeOutput {
         );
     }
 
-    pub(in crate::backend::native) fn queue_retry_waiting(&self) -> bool {
-        self.queue_recovery.is_waiting()
+    pub(super) fn queue_retry_deadline(&self) -> Option<Instant> {
+        self.queue_recovery.deadline
     }
 
-    pub(super) fn permit_queue_retry(&mut self) {
-        self.queue_recovery.permit_retry();
+    pub(super) fn permit_queue_retry(&mut self, now: Instant) -> bool {
+        self.queue_recovery.permit_retry(now)
     }
 }
 
@@ -845,29 +857,56 @@ fn create_output(candidate: &ConnectorCandidate) -> Output {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::{QUEUE_RETRY_LIMIT, QueueRecovery};
 
     #[test]
     fn queue_recovery_waits_for_each_retry_clock_and_is_bounded() {
         let mut recovery = QueueRecovery::default();
+        let deadline = Instant::now() + Duration::from_millis(16);
 
         for attempt in 1..=QUEUE_RETRY_LIMIT {
-            assert_eq!(recovery.record_failure(), Some(attempt));
+            assert_eq!(recovery.record_failure(deadline), Some(attempt));
             assert!(recovery.is_waiting());
-            recovery.permit_retry();
+            assert!(recovery.permit_retry(deadline));
             assert!(!recovery.is_waiting());
         }
-        assert_eq!(recovery.record_failure(), None);
+        assert_eq!(recovery.record_failure(deadline), None);
         assert!(!recovery.is_waiting());
     }
 
     #[test]
     fn queue_progress_resets_the_consecutive_failure_budget() {
         let mut recovery = QueueRecovery::default();
-        assert_eq!(recovery.record_failure(), Some(1));
+        let deadline = Instant::now();
+        assert_eq!(recovery.record_failure(deadline), Some(1));
 
         assert_eq!(recovery.confirm_progress(), 1);
         assert!(!recovery.is_waiting());
-        assert_eq!(recovery.record_failure(), Some(1));
+        assert_eq!(recovery.record_failure(deadline), Some(1));
+    }
+
+    #[test]
+    fn mixed_refresh_retries_stay_gated_until_their_own_deadlines() {
+        let start = Instant::now();
+        let slow_deadline = start + crate::frame::refresh_interval(60_000);
+        for offset_ms in [0, 15] {
+            let fast_deadline =
+                start + Duration::from_millis(offset_ms) + crate::frame::refresh_interval(144_000);
+            let mut slow = QueueRecovery::default();
+            let mut fast = QueueRecovery::default();
+            assert_eq!(slow.record_failure(slow_deadline), Some(1));
+            assert_eq!(fast.record_failure(fast_deadline), Some(1));
+
+            let first_wake = slow_deadline.min(fast_deadline);
+            assert_eq!(slow.permit_retry(first_wake), slow_deadline == first_wake);
+            assert_eq!(fast.permit_retry(first_wake), fast_deadline == first_wake);
+            let second_wake = slow_deadline.max(fast_deadline);
+            assert_eq!(slow.permit_retry(second_wake), slow_deadline == second_wake);
+            assert_eq!(fast.permit_retry(second_wake), fast_deadline == second_wake);
+            assert!(!slow.is_waiting());
+            assert!(!fast.is_waiting());
+        }
     }
 }

@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::{path::Path, time::Instant};
 
 use calloop::{
     EventLoop, LoopHandle, RegistrationToken,
@@ -579,51 +579,51 @@ impl State {
                 return Ok(crate::backend::NativeRenderStatus::default());
             }
         };
-        self.update_native_queue_retry(&status, loop_handle)?;
+        self.update_native_queue_retry(loop_handle)?;
         Ok(status)
     }
 
     fn update_native_queue_retry(
         &mut self,
-        status: &crate::backend::NativeRenderStatus,
         loop_handle: &LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
         // scoped render's receipt cannot cancel another output's retry. The
         // output recovery state remains the authority across partial batches
-        let retry_outputs = self
+        let deadline = self
             .backend
             .native_mut()
-            .map_or_else(Vec::new, |backend| backend.queue_retry_outputs());
-        if status.session_deactivated || retry_outputs.is_empty() {
+            .filter(|backend| backend.rendering_active())
+            .and_then(|backend| backend.next_queue_retry_deadline());
+        let Some(deadline) = deadline else {
             self.cancel_native_queue_retry(loop_handle);
             return Ok(());
-        }
-        if self.native_queue_retry_timer.is_some() {
+        };
+        if self
+            .native_queue_retry_timer
+            .is_some_and(|(_, armed)| armed == deadline)
+        {
             return Ok(());
         }
-        let delay = retry_outputs
-            .iter()
-            .filter_map(|output| output.current_mode())
-            .map(|mode| crate::frame::refresh_interval(mode.refresh))
-            .max()
-            .unwrap_or_else(|| std::time::Duration::from_micros(16_667));
-        let outputs = retry_outputs
-            .iter()
-            .map(|output| output.name())
-            .collect::<Vec<_>>();
+        self.cancel_native_queue_retry(loop_handle);
         let timer_loop_handle = loop_handle.clone();
         let token = loop_handle
-            .insert_source(Timer::from_duration(delay), move |_, _, state| {
+            .insert_source(Timer::from_deadline(deadline), move |_, _, state| {
                 state.native_queue_retry_timer = None;
                 if !state.backend.rendering_active() {
                     return TimeoutAction::Drop;
                 }
-                if let Some(backend) = state.backend.native_mut() {
-                    backend.permit_queue_retries();
-                }
-                if let Err(error) =
-                    state.render_native_outputs_with_queue_recovery(None, &timer_loop_handle)
-                {
+                let due = state
+                    .backend
+                    .native_mut()
+                    .is_some_and(|backend| backend.permit_due_queue_retries(Instant::now()));
+                let result = if due {
+                    state
+                        .render_native_outputs_with_queue_recovery(None, &timer_loop_handle)
+                        .map(|_| ())
+                } else {
+                    state.update_native_queue_retry(&timer_loop_handle)
+                };
+                if let Err(error) = result {
                     error!(%error, "native redraw during page-flip queue recovery failed");
                     state.fatal_error = Some(error);
                 }
@@ -631,17 +631,18 @@ impl State {
             })
             .map_err(calloop::Error::from)
             .context("registering native page-flip queue retry")?;
-        self.native_queue_retry_timer = Some(token);
+        self.native_queue_retry_timer = Some((token, deadline));
         trace!(
-            ?outputs,
-            delay_us = delay.as_micros(),
+            delay_us = deadline
+                .saturating_duration_since(Instant::now())
+                .as_micros(),
             "scheduled native page-flip queue retry"
         );
         Ok(())
     }
 
     pub(super) fn cancel_native_queue_retry(&mut self, loop_handle: &LoopHandle<'static, State>) {
-        if let Some(token) = self.native_queue_retry_timer.take() {
+        if let Some((token, _)) = self.native_queue_retry_timer.take() {
             loop_handle.remove(token);
         }
     }
