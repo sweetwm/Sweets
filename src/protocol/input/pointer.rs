@@ -12,7 +12,7 @@ use tracing::{debug, info, trace};
 
 use crate::{
     cursor::{CursorLoadResult, CursorTimerUpdate},
-    input::{ButtonMatch, DispatchedAction, GrabRequest},
+    input::{ButtonMatch, DispatchedAction, GrabRequest, InputOrigin, PointerButtonSource},
     rendering::CursorSnapshot,
     shell::PointerTarget,
 };
@@ -168,13 +168,19 @@ impl State {
         button: u32,
         state: ButtonState,
         time: InputTime,
-        origin: crate::input::InputOrigin,
+        source: &PointerButtonSource,
     ) -> Option<DispatchedAction> {
+        let origin = match source {
+            PointerButtonSource::Physical(_) => InputOrigin::Physical,
+            PointerButtonSource::Virtual(_) => InputOrigin::VirtualPointer,
+        };
         self.input.record_pointer_time(time);
         self.reveal_cursor_after_pointer_activity(origin);
         let first_press =
             state == ButtonState::Pressed && !self.input.pointer_buttons_are_pressed();
-        self.input.record_pointer_button(button, state);
+        if !self.input.record_pointer_button(button, state, source) {
+            return None;
+        }
         if state == ButtonState::Pressed && self.shell.overview_is_driven() {
             self.cancel_compositor_swipe();
         }
@@ -195,7 +201,7 @@ impl State {
             trace!(button, "consumed the release of a pointer button");
             return None;
         }
-        if !self.is_session_locked() && (self.ipc_pick_active() || self.strip_pan_active()) {
+        if !self.is_session_locked() && (self.ipc_pick_active() || self.window_grab_active()) {
             self.dispatch_pointer_button(&ButtonEvent {
                 button,
                 state,
@@ -398,6 +404,42 @@ impl State {
         self.refresh_hot_corner_dwell();
         self.finish_window_grab_pointer_repair(event.time);
         self.finish_dnd_pointer_repair(event.time);
+    }
+
+    pub(crate) fn retire_pointer_buttons(&mut self, source: &PointerButtonSource) {
+        let buttons = self.input.pointer_buttons_from(source);
+        if buttons.is_empty() {
+            return;
+        }
+        if let Some(start) = self.pointer.grab_start_data()
+            && self.input.pointer_button_owner(start.button) == Some(source)
+        {
+            self.cancel_window_grab();
+            if self.strip_dnd_grab().is_some() {
+                self.input.suppress_button(start.button);
+                self.cancel_dnd_grab();
+            }
+        }
+        let time = InputTime::now();
+        for button in buttons {
+            if self
+                .input
+                .record_pointer_button(button, ButtonState::Released, source)
+            {
+                self.input.cancel_click_reveal_for(button);
+                if self.is_session_locked() && matches!(source, PointerButtonSource::Virtual(_)) {
+                    self.input.suppress_button(button);
+                }
+                self.dispatch_pointer_button(&ButtonEvent {
+                    button,
+                    state: ButtonState::Released,
+                    serial: SERIAL_COUNTER.next_serial(),
+                    time,
+                });
+                self.input.release_suppressed_button(button);
+            }
+        }
+        self.repair_pointer();
     }
 
     /// resolves mouse button against the configured bindings

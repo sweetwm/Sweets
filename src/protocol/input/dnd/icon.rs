@@ -69,7 +69,7 @@ impl State {
         if icon_root_destroyed {
             self.clear_dnd_icon_outputs();
             self.dnd.icon = None;
-            self.cancel_dnd_grab();
+            self.redraw_requested = true;
             return;
         }
         let is_icon_tree = self.dnd.icon.as_ref().is_some_and(|icon| {

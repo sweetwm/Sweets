@@ -2,14 +2,14 @@ use std::{
     io,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
 };
 
 use calloop::channel;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use super::{
     asset::{CursorAsset, CursorCacheKey},
@@ -28,12 +28,14 @@ pub(crate) struct CursorWorker {
 #[derive(Clone)]
 pub(crate) struct CursorLoader {
     requests: Arc<Mutex<Option<SyncSender<CursorLoadRequest>>>>,
+    outstanding: Arc<AtomicUsize>,
 }
 
 pub(crate) struct CursorLoadResult {
     pub(super) generation: u64,
     pub(super) key: CursorCacheKey,
     pub(super) outcome: CursorLoadOutcome,
+    _slot: ResultSlot,
 }
 
 pub(super) enum CursorLoadOutcome {
@@ -47,6 +49,16 @@ struct CursorLoadRequest {
     theme: Arc<str>,
     size: u16,
     key: CursorCacheKey,
+    slot: ResultSlot,
+}
+
+// Every admitted job reserves room until its completion is consumed or dropped.
+struct ResultSlot(Arc<AtomicUsize>);
+
+impl Drop for ResultSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl CursorWorker {
@@ -55,6 +67,7 @@ impl CursorWorker {
         let requests = Arc::new(Mutex::new(Some(requests)));
         let loader = CursorLoader {
             requests: Arc::clone(&requests),
+            outstanding: Arc::new(AtomicUsize::new(0)),
         };
         let (results, result_rx) = channel::sync_channel(RESULT_CAPACITY);
         let stopped = Arc::new(AtomicBool::new(false));
@@ -109,12 +122,6 @@ impl CursorLoader {
         size: u16,
         key: CursorCacheKey,
     ) -> bool {
-        let request = CursorLoadRequest {
-            generation,
-            theme,
-            size,
-            key,
-        };
         let requests = match self.requests.lock() {
             Ok(requests) => requests,
             Err(_) => {
@@ -125,6 +132,19 @@ impl CursorLoader {
         let Some(requests) = requests.as_ref() else {
             warn!("cursor worker is unavailable");
             return false;
+        };
+        // The sender lock serializes reservations, and dropping a slot only lowers the count.
+        if self.outstanding.load(Ordering::Relaxed) >= RESULT_CAPACITY {
+            debug!("deferred cursor load until a result slot is available");
+            return false;
+        }
+        self.outstanding.fetch_add(1, Ordering::Relaxed);
+        let request = CursorLoadRequest {
+            generation,
+            theme,
+            size,
+            key,
+            slot: ResultSlot(Arc::clone(&self.outstanding)),
         };
         match requests.try_send(request) {
             Ok(()) => true,
@@ -149,10 +169,12 @@ fn worker_loop(
         if stopped.load(Ordering::Acquire) {
             return;
         }
+        let outcome = load_cursor(&request);
         let result = CursorLoadResult {
             generation: request.generation,
             key: request.key,
-            outcome: load_cursor(&request),
+            outcome,
+            _slot: request.slot,
         };
         if stopped.load(Ordering::Acquire) {
             return;

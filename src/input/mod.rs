@@ -51,6 +51,12 @@ pub(crate) enum InputOrigin {
     VirtualPointer,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum PointerButtonSource {
+    Physical(String),
+    Virtual(ObjectId),
+}
+
 pub(crate) struct InputState {
     shortcuts: ShortcutState,
     scroll_ticks: ScrollTicks,
@@ -61,7 +67,7 @@ pub(crate) struct InputState {
     pointer_config: sweets_config::PointerConfig,
     recent_serials: VecDeque<(Serial, ObjectId, Instant)>,
     recent_pointer_enters: VecDeque<(Serial, ObjectId)>,
-    pressed_pointer_buttons: Vec<u32>,
+    pressed_pointer_buttons: Vec<(u32, PointerButtonSource)>,
     click_reveal: Option<u32>,
     pointer_time: InputTime,
     pub(crate) pointer_location: Point<f64, Logical>,
@@ -178,23 +184,56 @@ impl InputState {
         self.click_reveal.take() == Some(button)
     }
 
-    pub(crate) fn record_pointer_button(&mut self, button: u32, state: ButtonState) {
+    pub(crate) fn cancel_click_reveal_for(&mut self, button: u32) {
+        if self.click_reveal == Some(button) {
+            self.click_reveal = None;
+        }
+    }
+
+    pub(crate) fn record_pointer_button(
+        &mut self,
+        button: u32,
+        state: ButtonState,
+        source: &PointerButtonSource,
+    ) -> bool {
         self.shortcuts.cancel_tap_candidate();
         self.cancel_binding_hold();
+        let held = self
+            .pressed_pointer_buttons
+            .iter()
+            .position(|(code, owner)| *code == button && owner == source);
         match state {
-            ButtonState::Pressed if !self.pressed_pointer_buttons.contains(&button) => {
-                self.pressed_pointer_buttons.push(button);
+            ButtonState::Pressed if held.is_none() => {
+                let first = !self.pointer_button_is_pressed(button);
+                self.pressed_pointer_buttons.push((button, source.clone()));
+                first
             }
-            ButtonState::Released => {
-                self.pressed_pointer_buttons
-                    .retain(|pressed| *pressed != button);
+            ButtonState::Released if let Some(index) = held => {
+                self.pressed_pointer_buttons.remove(index);
+                !self.pointer_button_is_pressed(button)
             }
-            ButtonState::Pressed => {}
+            _ => false,
         }
     }
 
     pub(crate) fn pointer_button_is_pressed(&self, button: u32) -> bool {
-        self.pressed_pointer_buttons.contains(&button)
+        self.pressed_pointer_buttons
+            .iter()
+            .any(|(code, _)| *code == button)
+    }
+
+    pub(crate) fn pointer_button_owner(&self, button: u32) -> Option<&PointerButtonSource> {
+        self.pressed_pointer_buttons
+            .iter()
+            .find(|(code, _)| *code == button)
+            .map(|(_, owner)| owner)
+    }
+
+    pub(crate) fn pointer_buttons_from(&self, source: &PointerButtonSource) -> Vec<u32> {
+        self.pressed_pointer_buttons
+            .iter()
+            .filter_map(|(button, owner)| (owner == source).then_some(*button))
+            .collect()
     }
 
     pub(crate) fn pointer_buttons_are_pressed(&self) -> bool {
@@ -682,7 +721,7 @@ fn handle_event_with_transform<I: InputBackend>(
                 event.button_code(),
                 event.state(),
                 event.time(),
-                InputOrigin::Physical,
+                &PointerButtonSource::Physical(event.device().id()),
             )
         }
         InputEvent::PointerAxis { event } => state.pointer_axis(
@@ -731,6 +770,7 @@ fn handle_event_with_transform<I: InputBackend>(
         InputEvent::DeviceRemoved { device } => {
             state.input_state().cancel_binding_hold();
             keyboard_device_removed(state, &device);
+            state.retire_pointer_buttons(&PointerButtonSource::Physical(device.id()));
             state.pointer_device_removed();
             None
         }

@@ -427,6 +427,7 @@ impl State {
             }
             self.repair_pointer();
         }
+        self.finish_virtual_pointer_retirements();
     }
 
     pub(crate) fn cleanup_popups(&mut self) {
