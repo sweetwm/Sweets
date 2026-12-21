@@ -239,9 +239,17 @@ impl ShellState {
             }
             presentation.barrier = None;
             let count = running.entry(presentation.output_name.clone()).or_default();
-            if *count >= MAX_RUNNING_CLOSES_PER_OUTPUT
-                || !presentation.fade.begin(VisibilityDirection::Out)
-            {
+            if *count >= MAX_RUNNING_CLOSES_PER_OUTPUT {
+                // admission already logged "started a window closing" for this view
+                tracing::debug!(
+                    view = ?presentation.view_id,
+                    output = %presentation.output_name,
+                    running = *count,
+                    "window closing dropped at handoff because its output already runs the most closes"
+                );
+                return false;
+            }
+            if !presentation.fade.begin(VisibilityDirection::Out) {
                 return false;
             }
             *count += 1;
