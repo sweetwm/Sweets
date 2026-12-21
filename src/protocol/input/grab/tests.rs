@@ -5,7 +5,7 @@ use smithay::{
     utils::SERIAL_COUNTER,
 };
 
-use crate::{input::InputOrigin, protocol::State};
+use crate::{input::PointerButtonSource, protocol::State};
 
 #[test]
 fn consumed_secondary_releases_do_not_leave_an_implicit_grab_stuck() {
@@ -16,8 +16,12 @@ fn consumed_secondary_releases_do_not_leave_an_implicit_grab_stuck() {
     let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
     let mut state = State::new(&display.handle(), &config, cursor_theme, None).expect("test state");
     let pointer = state.pointer();
+    let source = PointerButtonSource::Physical("test".into());
     for secondary_first in [true, false] {
         for button in [super::BTN_LEFT, super::BTN_RIGHT] {
+            state
+                .input
+                .record_pointer_button(button, ButtonState::Pressed, &source);
             pointer.button(
                 &mut state,
                 &ButtonEvent {
@@ -39,7 +43,7 @@ fn consumed_secondary_releases_do_not_leave_an_implicit_grab_stuck() {
                 button,
                 ButtonState::Released,
                 InputTime::from_millis(2),
-                InputOrigin::VirtualPointer,
+                &source,
             );
         }
         assert!(!pointer.is_grabbed(), "release order: {releases:?}");
@@ -48,7 +52,7 @@ fn consumed_secondary_releases_do_not_leave_an_implicit_grab_stuck() {
                 super::BTN_LEFT,
                 state_value,
                 InputTime::from_millis(3),
-                InputOrigin::VirtualPointer,
+                &source,
             );
         }
         assert!(

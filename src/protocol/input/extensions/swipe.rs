@@ -66,8 +66,8 @@ impl State {
         delta: Point<f64, Logical>,
         time: InputTime,
     ) {
-        match self.input.update_swipe(delta, time.millis()) {
-            GestureUpdate::None => {}
+        let delta = match self.input.update_swipe(delta, time.millis()) {
+            GestureUpdate::None => delta,
             GestureUpdate::Forward {
                 fingers,
                 begin_time,
@@ -78,10 +78,7 @@ impl State {
                     fingers,
                     InputTime::from_millis(begin_time),
                 );
-                if self.pointer_extensions.gesture == Some(GestureKind::Swipe) {
-                    let pointer = self.pointer();
-                    pointer.gesture_swipe_update(self, &GestureSwipeUpdateEvent { time, delta });
-                }
+                delta
             }
             GestureUpdate::Owned {
                 binding,
@@ -97,7 +94,7 @@ impl State {
                 self.update_owned_swipe(&binding, direction, distance, progress, settings);
                 return;
             }
-        }
+        };
         if self.pointer_extensions.gesture == Some(GestureKind::Swipe) {
             let pointer = self.pointer();
             pointer.gesture_swipe_update(self, &GestureSwipeUpdateEvent { time, delta });

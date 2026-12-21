@@ -161,8 +161,11 @@ impl ScrollScaler {
 }
 
 fn carry(remainder: &mut f64, value: i32, factor: f64) -> i32 {
+    if value == 0 {
+        return 0;
+    }
     // a reversal drops what the other direction had gathered
-    if value == 0 || remainder.signum() != f64::from(value).signum() {
+    if remainder.signum() != f64::from(value).signum() {
         *remainder = 0.0;
     }
     let exact = f64::from(value) * factor + *remainder;
@@ -228,6 +231,29 @@ mod tests {
         sweets_config::ScrollFactor::uniform(
             sweets_config::ScrollAxisFactor::new(value).expect("the test factor is in range"),
         )
+    }
+
+    #[test]
+    fn interleaved_wheel_axes_keep_independent_remainders() {
+        let run = |axes| {
+            let mut scaler = ScrollScaler::default();
+            let mut totals = (0, 0);
+            for axis in axes {
+                let frame = AxisFrame::new(InputTime::from_millis(0))
+                    .source(AxisSource::Wheel)
+                    .v120(axis, 15);
+                let (horizontal, vertical) = scaler
+                    .scale(frame, uniform(0.1), uniform(1.0))
+                    .v120
+                    .expect("wheel v120");
+                totals.0 += horizontal;
+                totals.1 += vertical;
+            }
+            totals
+        };
+        use Axis::{Horizontal, Vertical};
+        assert_eq!(run([Horizontal, Horizontal, Vertical, Vertical]), (3, 3));
+        assert_eq!(run([Horizontal, Vertical, Horizontal, Vertical]), (3, 3));
     }
 
     #[test]

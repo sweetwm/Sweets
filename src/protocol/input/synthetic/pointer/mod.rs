@@ -3,13 +3,13 @@ use smithay::{
     input::pointer::AxisFrame,
     reexports::{
         wayland_protocols_wlr::virtual_pointer::v1::server::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
-        wayland_server::{Client, DisplayHandle},
+        wayland_server::{Client, DisplayHandle, backend::ObjectId},
     },
     utils::{Logical, Point, Rectangle},
 };
 
 use super::{State, security, virtual_input::ResourceQuota};
-use crate::input::InputOrigin;
+use crate::input::{InputOrigin, PointerButtonSource};
 
 mod dispatch;
 
@@ -17,6 +17,7 @@ const VIRTUAL_POINTER_LIMIT: usize = 16;
 
 pub(in crate::protocol) struct VirtualPointerState {
     devices: ResourceQuota,
+    retired: Vec<PointerButtonSource>,
 }
 
 pub(in crate::protocol) struct VirtualPointerGlobalData {
@@ -38,6 +39,7 @@ impl VirtualPointerState {
         );
         Self {
             devices: ResourceQuota::new(VIRTUAL_POINTER_LIMIT),
+            retired: Vec::new(),
         }
     }
 
@@ -51,6 +53,13 @@ impl VirtualPointerState {
 }
 
 impl State {
+    pub(in crate::protocol) fn finish_virtual_pointer_retirements(&mut self) {
+        for source in std::mem::take(&mut self.virtual_pointer.retired) {
+            self.virtual_pointer.release();
+            self.retire_pointer_buttons(&source);
+        }
+    }
+
     fn virtual_pointer_motion(&mut self, delta: Point<f64, Logical>, time: u32) {
         if !self.accept_virtual_input() {
             return;
@@ -82,7 +91,13 @@ impl State {
         );
     }
 
-    fn virtual_pointer_button(&mut self, button: u32, state: ButtonState, time: u32) {
+    fn virtual_pointer_button(
+        &mut self,
+        resource: ObjectId,
+        button: u32,
+        state: ButtonState,
+        time: u32,
+    ) {
         if !self.accept_virtual_input() {
             return;
         }
@@ -93,7 +108,7 @@ impl State {
             button,
             state,
             InputTime::from_millis(time),
-            InputOrigin::VirtualPointer,
+            &PointerButtonSource::Virtual(resource),
         ) {
             self.queue_action(dispatched);
         }

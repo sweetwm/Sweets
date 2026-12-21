@@ -21,6 +21,7 @@ use smithay::{
 use tracing::{debug, trace, warn};
 
 use super::{State, VIRTUAL_POINTER_LIMIT, VirtualPointerGlobalData};
+use crate::input::PointerButtonSource;
 use crate::protocol::unhandled;
 
 pub(in crate::protocol) const PROTOCOL_VERSION: u32 = 2;
@@ -186,7 +187,7 @@ impl Dispatch<ZwlrVirtualPointerV1, VirtualPointerUserData> for State {
                         return;
                     }
                 };
-                state.virtual_pointer_button(button, button_state, time);
+                state.virtual_pointer_button(resource.id(), button, button_state, time);
             }
             zwlr_virtual_pointer_v1::Request::Axis { time, axis, value } => {
                 let Some(axis) = protocol_axis(resource, axis) else {
@@ -244,10 +245,16 @@ impl Dispatch<ZwlrVirtualPointerV1, VirtualPointerUserData> for State {
     fn destroyed(
         state: &mut Self,
         _client: ClientId,
-        _resource: &ZwlrVirtualPointerV1,
+        resource: &ZwlrVirtualPointerV1,
         _data: &VirtualPointerUserData,
     ) {
-        state.virtual_pointer.release();
+        let source = PointerButtonSource::Virtual(resource.id());
+        if state.input.pointer_buttons_from(&source).is_empty() {
+            state.virtual_pointer.release();
+        } else {
+            // Retire held buttons once Wayland has finished disconnecting clients.
+            state.virtual_pointer.retired.push(source);
+        }
         debug!(
             active = state.virtual_pointer.devices.active(),
             "removed a trusted virtual pointer"

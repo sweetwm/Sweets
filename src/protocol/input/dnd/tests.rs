@@ -1,5 +1,6 @@
 use std::{
     os::fd::OwnedFd,
+    os::unix::net::UnixStream,
     sync::{
         Arc,
         atomic::{AtomicBool, Ordering},
@@ -12,12 +13,30 @@ use smithay::{
         dnd::{DndAction, GrabType, Source, SourceMetadata},
         pointer::ButtonEvent,
     },
-    reexports::wayland_server::Display,
+    reexports::wayland_server::{
+        Client, DataInit, Dispatch, Display, DisplayHandle, Resource,
+        protocol::wl_surface::{self, WlSurface},
+    },
     utils::{IsAlive, SERIAL_COUNTER},
     wayland::selection::data_device::WaylandDndGrabHandler,
 };
 
-use super::{State, WlDndAction, choose_dnd_action};
+use super::{DndIcon, State, WlDndAction, choose_dnd_action};
+
+struct IconDisplay;
+
+impl Dispatch<WlSurface, ()> for IconDisplay {
+    fn request(
+        _: &mut Self,
+        _: &Client,
+        _: &WlSurface,
+        _: wl_surface::Request,
+        _: &(),
+        _: &DisplayHandle,
+        _: &mut DataInit<'_, Self>,
+    ) {
+    }
+}
 
 #[derive(Clone)]
 struct TestSource {
@@ -117,6 +136,28 @@ fn active_drag_cancels_source_and_releases_pointer_grab() {
         !state.overview_open(),
         "unrecognized drags cannot navigate Overview"
     );
+    let display = Display::<IconDisplay>::new().expect("icon display");
+    let mut handle = display.handle();
+    let (connection, _peer) = UnixStream::pair().expect("icon client connection");
+    let client = handle
+        .insert_client(connection, Arc::new(()))
+        .expect("icon client");
+    let icon = client
+        .create_resource::<WlSurface, _, IconDisplay>(&handle, 1, ())
+        .expect("icon surface");
+    state.dnd.icon = Some(DndIcon {
+        surface: icon.clone(),
+        offset: (0, 0).into(),
+    });
+    handle
+        .backend_handle()
+        .destroy_object::<IconDisplay>(&icon.id())
+        .expect("destroy icon");
+    state.forget_dnd_icon_surface(&icon);
+    assert!(state.dnd.icon.is_none());
+    assert!(pointer.is_grabbed());
+    assert!(!cancelled.load(Ordering::Acquire));
+
     state.cancel_dnd_grab();
     assert!(!pointer.is_grabbed());
     assert!(cancelled.load(Ordering::Acquire));

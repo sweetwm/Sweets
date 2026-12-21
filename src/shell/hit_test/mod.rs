@@ -1690,6 +1690,7 @@ impl ShellState {
         let order = self
             .retained_background_input_order()
             .unwrap_or_else(|| self.visual_presentation_order());
+        let special_visible = self.desktop.special_workspace_visible();
         // hoisted so a session with the policy off pays nothing per view
         let border_resize = self.border_resize.enabled();
         // the front-most window whose grab margin reaches this point, kept
@@ -1697,6 +1698,7 @@ impl ShellState {
         let mut margin: Option<PointerTarget> = None;
         for id in order {
             if !include(id)
+                || (!special_visible && self.presented_is_special(id))
                 || self.tab_member_visibility(id)
                     == Some(super::transition::visibility::VisibilityDirection::Out)
             {
