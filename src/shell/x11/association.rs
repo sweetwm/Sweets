@@ -1,34 +1,63 @@
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use smithay::xwayland::X11Surface;
 
-use super::{LEGACY_ASSOCIATION_ATTEMPTS, LEGACY_ASSOCIATION_DEADLINE};
 use crate::shell::ShellState;
+
+const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
+const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
+
+#[derive(Default)]
+pub(super) struct LegacyAssociation {
+    pub(super) started: Option<Instant>,
+    pub(super) attempts: u8,
+}
+
+impl LegacyAssociation {
+    pub(super) fn candidate(
+        &mut self,
+        surface: &X11Surface,
+        has_root: bool,
+        now: Instant,
+        committed_surface: Option<u32>,
+    ) -> Option<(X11Surface, u32)> {
+        let id = self.take_attempt(has_root, now, committed_surface, || {
+            #[expect(
+                deprecated,
+                reason = "bounded fallback for XWayland without serial association"
+            )]
+            let id = surface.wl_surface_id();
+            id
+        })?;
+        Some((surface.clone(), id))
+    }
+
+    fn take_attempt(
+        &mut self,
+        has_root: bool,
+        now: Instant,
+        committed_surface: Option<u32>,
+        legacy_surface_id: impl FnOnce() -> Option<u32>,
+    ) -> Option<u32> {
+        let started = self.started?;
+        if has_root
+            || self.attempts >= LEGACY_ASSOCIATION_ATTEMPTS
+            || now.saturating_duration_since(started) > LEGACY_ASSOCIATION_DEADLINE
+        {
+            return None;
+        }
+        let id = legacy_surface_id()?;
+        if committed_surface.is_some_and(|committed| committed != id) {
+            return None;
+        }
+        self.attempts += 1;
+        Some(id)
+    }
+}
 
 impl ShellState {
     pub(crate) fn pending_legacy_x11(&mut self, now: Instant) -> Vec<(X11Surface, u32)> {
-        let mut pending = self
-            .pending_x11
-            .iter_mut()
-            .filter_map(|pending| {
-                let started = pending.association_started?;
-                #[expect(
-                    deprecated,
-                    reason = "bounded fallback for XWayland releases without serial association"
-                )]
-                let id = pending.surface.wl_surface_id()?;
-                let allowed = pending.root.is_none()
-                    && pending.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !allowed {
-                    return None;
-                }
-                pending.association_attempts = pending.association_attempts.saturating_add(1);
-                Some((pending.surface.clone(), id))
-            })
-            .collect::<Vec<_>>();
-        pending.extend(self.pending_legacy_unmanaged_x11(now));
-        pending
+        self.legacy_x11_candidates(now, None).collect()
     }
 
     pub(crate) fn pending_legacy_x11_for_commit(
@@ -36,28 +65,29 @@ impl ShellState {
         surface_id: u32,
         now: Instant,
     ) -> Vec<X11Surface> {
-        let mut pending = self
-            .pending_x11
+        self.legacy_x11_candidates(now, Some(surface_id))
+            .map(|(surface, _)| surface)
+            .collect()
+    }
+
+    fn legacy_x11_candidates(
+        &mut self,
+        now: Instant,
+        committed_surface: Option<u32>,
+    ) -> impl Iterator<Item = (X11Surface, u32)> + '_ {
+        self.pending_x11
             .iter_mut()
-            .filter_map(|pending| {
-                let started = pending.association_started?;
-                #[expect(
-                    deprecated,
-                    reason = "bounded fallback for XWayland releases without serial association"
-                )]
-                let matches = pending.surface.wl_surface_id() == Some(surface_id);
-                let allowed = pending.root.is_none()
-                    && pending.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !matches || !allowed {
-                    return None;
-                }
-                pending.association_attempts = pending.association_attempts.saturating_add(1);
-                Some(pending.surface.clone())
+            .filter_map(move |pending| {
+                pending.legacy_association.candidate(
+                    &pending.surface,
+                    pending.root.is_some(),
+                    now,
+                    committed_surface,
+                )
             })
-            .collect::<Vec<_>>();
-        pending.extend(self.pending_legacy_unmanaged_x11_for_commit(surface_id, now));
-        pending
+            .chain(self.unmanaged_x11.iter_mut().filter_map(move |window| {
+                window.legacy_association_candidate(now, committed_surface)
+            }))
     }
 
     pub(super) fn ensure_pending_x11(&mut self, surface: X11Surface) {
@@ -74,5 +104,49 @@ impl ShellState {
                 .views
                 .iter()
                 .any(|view| view.x11_window_id() == Some(window))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use super::LegacyAssociation;
+
+    #[test]
+    fn both_selectors_enforce_the_same_deadline_and_attempt_limit() {
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(2);
+        for commit in [None, Some(17)] {
+            let mut retry = LegacyAssociation::default();
+            assert_eq!(retry.take_attempt(false, start, commit, || Some(17)), None);
+
+            retry.started = Some(start);
+            let mut attempt = |has_root, at| retry.take_attempt(has_root, at, commit, || Some(17));
+            assert_eq!(attempt(true, start), None);
+            assert_eq!(attempt(false, deadline + Duration::from_nanos(1)), None);
+
+            for _ in 0..8 {
+                assert_eq!(attempt(false, deadline), Some(17));
+            }
+            assert_eq!(attempt(false, deadline), None);
+        }
+    }
+
+    #[test]
+    fn only_a_selected_legacy_id_spends_the_remaining_attempt() {
+        let now = Instant::now();
+        let mut retry = LegacyAssociation {
+            started: Some(now),
+            attempts: 7,
+        };
+
+        assert_eq!(retry.take_attempt(false, now, None, || None), None);
+        assert_eq!(retry.take_attempt(false, now, Some(18), || Some(17)), None);
+        assert_eq!(
+            retry.take_attempt(false, now, Some(17), || Some(17)),
+            Some(17)
+        );
+        assert_eq!(retry.take_attempt(false, now, None, || Some(17)), None);
     }
 }

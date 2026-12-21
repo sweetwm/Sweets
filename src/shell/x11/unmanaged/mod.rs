@@ -7,7 +7,7 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use super::{LEGACY_ASSOCIATION_ATTEMPTS, LEGACY_ASSOCIATION_DEADLINE};
+use super::association::LegacyAssociation;
 use crate::shell::ShellState;
 
 mod reuse;
@@ -39,8 +39,7 @@ pub(crate) struct UnmanagedX11 {
     mapped: bool,
     mapped_once: bool,
     awaiting_reposition: bool,
-    association_started: Option<Instant>,
-    association_attempts: u8,
+    legacy_association: LegacyAssociation,
 }
 
 impl UnmanagedX11 {
@@ -55,9 +54,21 @@ impl UnmanagedX11 {
             mapped: false,
             mapped_once: false,
             awaiting_reposition: false,
-            association_started: None,
-            association_attempts: 0,
+            legacy_association: LegacyAssociation::default(),
         }
+    }
+
+    pub(super) fn legacy_association_candidate(
+        &mut self,
+        now: Instant,
+        committed_surface: Option<u32>,
+    ) -> Option<(X11Surface, u32)> {
+        self.legacy_association.candidate(
+            &self.surface,
+            self.root.is_some(),
+            now,
+            committed_surface,
+        )
     }
 }
 
@@ -115,7 +126,7 @@ impl ShellState {
             .find(|window| window.id.raw() == surface.window_id())?;
         window.surface = surface;
         window.root = Some(root.clone());
-        window.association_attempts = 0;
+        window.legacy_association.attempts = 0;
         window.mapped.then_some(root)
     }
 
@@ -141,7 +152,10 @@ impl ShellState {
         );
         window.mapped = true;
         window.mapped_once = true;
-        window.association_started.get_or_insert_with(Instant::now);
+        window
+            .legacy_association
+            .started
+            .get_or_insert_with(Instant::now);
         info!(
             window = window.id.raw(),
             geometry = ?window.geometry,
@@ -225,7 +239,7 @@ impl ShellState {
             .find(|window| window.id == id)?;
         let root = window.root.take();
         window.mapped = false;
-        window.association_started = None;
+        window.legacy_association.started = None;
         self.unmanaged_focus.retain(|focused| *focused != id);
         info!(window = id.raw(), "unmapped unmanaged X11 window");
         root
@@ -254,53 +268,5 @@ impl ShellState {
         window.mapped = false;
         self.unmanaged_focus.retain(|focused| *focused != window.id);
         true
-    }
-
-    pub(crate) fn pending_legacy_unmanaged_x11(&mut self, now: Instant) -> Vec<(X11Surface, u32)> {
-        self.unmanaged_x11
-            .iter_mut()
-            .filter_map(|window| {
-                let started = window.association_started?;
-                #[expect(
-                    deprecated,
-                    reason = "bounded fallback for XWayland releases without serial association"
-                )]
-                let id = window.surface.wl_surface_id()?;
-                let allowed = window.root.is_none()
-                    && window.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !allowed {
-                    return None;
-                }
-                window.association_attempts = window.association_attempts.saturating_add(1);
-                Some((window.surface.clone(), id))
-            })
-            .collect()
-    }
-
-    pub(crate) fn pending_legacy_unmanaged_x11_for_commit(
-        &mut self,
-        surface_id: u32,
-        now: Instant,
-    ) -> Vec<X11Surface> {
-        self.unmanaged_x11
-            .iter_mut()
-            .filter_map(|window| {
-                let started = window.association_started?;
-                #[expect(
-                    deprecated,
-                    reason = "bounded fallback for XWayland releases without serial association"
-                )]
-                let matches = window.surface.wl_surface_id() == Some(surface_id);
-                let allowed = window.root.is_none()
-                    && window.association_attempts < LEGACY_ASSOCIATION_ATTEMPTS
-                    && now.saturating_duration_since(started) <= LEGACY_ASSOCIATION_DEADLINE;
-                if !matches || !allowed {
-                    return None;
-                }
-                window.association_attempts = window.association_attempts.saturating_add(1);
-                Some(window.surface.clone())
-            })
-            .collect()
     }
 }

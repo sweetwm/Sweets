@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use smithay::{
     reexports::wayland_server::{Resource, protocol::wl_surface::WlSurface},
@@ -9,15 +9,13 @@ use tracing::{debug, info, warn};
 
 use super::{ShellState, View, view::configure_x11_surface};
 
-pub(super) const LEGACY_ASSOCIATION_ATTEMPTS: u8 = 8;
-pub(super) const LEGACY_ASSOCIATION_DEADLINE: Duration = Duration::from_secs(2);
-
 mod association;
 mod coordinates;
 mod focus;
 pub(in crate::shell) mod properties;
 mod relations;
 mod unmanaged;
+use association::LegacyAssociation;
 pub(in crate::shell) use coordinates::X11CoordinateSpace;
 pub(crate) use focus::X11FocusIntent;
 use properties::{PendingX11State, X11Properties};
@@ -29,8 +27,7 @@ pub(super) struct PendingX11View {
     surface: X11Surface,
     root: Option<WlSurface>,
     map_requested: bool,
-    association_started: Option<Instant>,
-    association_attempts: u8,
+    legacy_association: LegacyAssociation,
     state_requests: PendingX11State,
     opening: Option<super::OpeningDecision>,
     /// `_NET_WM_ICON` the compositor's X11 reader resolved before this window
@@ -76,8 +73,7 @@ impl ShellState {
             surface,
             root,
             map_requested: false,
-            association_started: None,
-            association_attempts: 0,
+            legacy_association: LegacyAssociation::default(),
             state_requests: PendingX11State::default(),
             opening: None,
             icon: None,
@@ -108,7 +104,7 @@ impl ShellState {
             .iter_mut()
             .find(|pending| pending.surface.window_id() == surface.window_id())?;
         pending.root = Some(root.clone());
-        pending.association_attempts = 0;
+        pending.legacy_association.attempts = 0;
         if pending.map_requested {
             self.publish_x11(surface.window_id())
         } else {
@@ -197,7 +193,8 @@ impl ShellState {
         }
         self.pending_x11[index].map_requested = true;
         self.pending_x11[index]
-            .association_started
+            .legacy_association
+            .started
             .get_or_insert_with(Instant::now);
         self.publish_x11(window)
     }
