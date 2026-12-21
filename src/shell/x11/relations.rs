@@ -11,6 +11,11 @@ use crate::shell::{ShellState, View};
 
 impl ShellState {
     pub(crate) fn x11_pid(&self, window: u32) -> Option<u32> {
+        self.managed_x11_surface(window, true)
+            .and_then(|surface| surface.pid())
+    }
+
+    fn managed_x11_surface(&self, window: u32, include_unmapped: bool) -> Option<X11Surface> {
         self.views
             .iter()
             .find(|view| view.x11_window_id() == Some(window))
@@ -18,22 +23,18 @@ impl ShellState {
             .or_else(|| {
                 self.pending_x11
                     .iter()
-                    .find(|pending| pending.surface.window_id() == window)
+                    .find(|pending| {
+                        pending.surface.window_id() == window
+                            && (include_unmapped || pending.map_requested)
+                    })
                     .map(|pending| pending.surface.clone())
             })
-            .and_then(|surface| surface.pid())
     }
 
     pub(crate) fn x11_startup_id(&self, window: u32) -> Option<String> {
-        self.views
-            .iter()
-            .find(|view| view.x11_window_id() == Some(window))
-            .and_then(View::x11_surface)
-            .and_then(|surface| {
-                surface
-                    .startup_id()
-                    .and_then(super::properties::bounded_string)
-            })
+        self.managed_x11_surface(window, false)?
+            .startup_id()
+            .and_then(super::properties::bounded_string)
     }
 
     pub(crate) fn focused_x11_window(&self) -> Option<u32> {
@@ -272,6 +273,7 @@ impl ShellState {
             appearance,
         );
         view.set_x11_icon(pending.icon);
+        view.x11_opening_activation = pending.activation;
         let metadata = super::properties::X11Metadata::capture(&pending.surface);
         info!(
             view = ?view.id(),

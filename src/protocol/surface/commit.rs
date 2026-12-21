@@ -2,7 +2,7 @@ use smithay::{
     backend::renderer::utils::on_commit_buffer_handler,
     output::Output,
     reexports::wayland_server::{
-        Client,
+        Client, Resource,
         protocol::{wl_buffer, wl_output::WlOutput, wl_surface::WlSurface},
     },
     wayland::{
@@ -81,6 +81,14 @@ impl CompositorHandler for State {
         let layer_commit = self.layers.handle_commit(surface);
         if layer_commit.root_unmapped {
             self.dismiss_popups_for_root(surface);
+        } else if layer_commit.lost_keyboard_interactivity
+            && self.popup_grab.as_ref().is_some_and(|active| {
+                active.root == *surface && self.keyboard.has_grab(active.grab.serial())
+            })
+        {
+            tracing::debug!(surface = ?surface.id(), "ended popup grab after layer gave up keyboard input");
+            self.end_popup_grab_for_root(surface);
+            self.cleanup_popups();
         }
         if layer_commit.arranged {
             let work_area_changed = self.sync_layer_work_areas();
@@ -110,8 +118,7 @@ impl CompositorHandler for State {
             }
             SurfaceTransition::Mapped(mapped) => {
                 if !self.is_session_locked() {
-                    let change = self.shell.focus_mapped_toplevel(&mapped);
-                    self.apply_keyboard_focus(change);
+                    self.apply_mapped_toplevel_focus(&mapped);
                     let mapped_has_keyboard_focus = self
                         .keyboard
                         .current_focus()

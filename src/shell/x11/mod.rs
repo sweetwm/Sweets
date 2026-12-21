@@ -22,6 +22,12 @@ use properties::{PendingX11State, X11Properties};
 pub(super) use unmanaged::UnmanagedX11;
 pub(crate) use unmanaged::X11WindowId;
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum X11OpeningActivation {
+    Focus,
+    Urgency,
+}
+
 pub(super) struct PendingX11View {
     id: crate::desktop::ViewId,
     surface: X11Surface,
@@ -30,6 +36,7 @@ pub(super) struct PendingX11View {
     legacy_association: LegacyAssociation,
     state_requests: PendingX11State,
     opening: Option<super::OpeningDecision>,
+    activation: Option<X11OpeningActivation>,
     /// `_NET_WM_ICON` the compositor's X11 reader resolved before this window
     /// had a view to hold it
     icon: Option<super::ViewIcon>,
@@ -76,6 +83,7 @@ impl ShellState {
             legacy_association: LegacyAssociation::default(),
             state_requests: PendingX11State::default(),
             opening: None,
+            activation: None,
             icon: None,
         });
     }
@@ -87,6 +95,29 @@ impl ShellState {
         if let Some(root) = root.or_else(|| surface.wl_surface()) {
             self.associate_unmanaged_x11(surface, root);
         }
+    }
+
+    pub(crate) fn defer_x11_activation(
+        &mut self,
+        window: u32,
+        activation: X11OpeningActivation,
+    ) -> bool {
+        let Some(pending) = self
+            .pending_x11
+            .iter_mut()
+            .find(|pending| pending.surface.window_id() == window && pending.map_requested)
+        else {
+            return false;
+        };
+        if matches!(activation, X11OpeningActivation::Focus) || pending.activation.is_none() {
+            pending.activation = Some(activation);
+        }
+        debug!(
+            window,
+            ?activation,
+            "deferred X11 activation until first map"
+        );
+        true
     }
 
     pub(crate) fn associate_x11_surface(

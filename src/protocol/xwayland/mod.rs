@@ -14,7 +14,10 @@ use smithay::{
 };
 use tracing::debug;
 
-use crate::{desktop::RevealIntent, shell::SurfaceTransition};
+use crate::{
+    desktop::RevealIntent,
+    shell::{MappedToplevel, SurfaceTransition, X11OpeningActivation},
+};
 
 use super::{State, desktop::activation::ActivationOutcome};
 
@@ -268,8 +271,21 @@ impl State {
         }
         match outcome {
             ActivationOutcome::Ignore => {}
-            ActivationOutcome::Focus => self.x11_focus_window(window),
+            ActivationOutcome::Focus => {
+                if !self
+                    .shell
+                    .defer_x11_activation(window, X11OpeningActivation::Focus)
+                {
+                    self.x11_focus_window(window);
+                }
+            }
             ActivationOutcome::Urgency => {
+                if self
+                    .shell
+                    .defer_x11_activation(window, X11OpeningActivation::Urgency)
+                {
+                    return;
+                }
                 let changed = self.shell.set_x11_attention(window, true);
                 self.redraw_requested |= changed;
                 if changed {
@@ -470,9 +486,8 @@ impl State {
         };
         let mut mapped_toplevel = None;
         if let SurfaceTransition::Mapped(mapped) = transition {
-            if !self.is_session_locked() && !self.input_method_is_suspended() {
-                let change = self.shell.focus_mapped_toplevel(&mapped);
-                self.apply_keyboard_focus(change);
+            if !self.input_method_is_suspended() {
+                self.apply_mapped_toplevel_focus(&mapped);
             }
             mapped_toplevel = Some(mapped);
         }
@@ -485,6 +500,25 @@ impl State {
         self.sync_foreign_toplevel_protocol();
         self.repair_pointer();
         self.redraw_requested = true;
+    }
+
+    pub(in crate::protocol) fn apply_mapped_toplevel_focus(&mut self, mapped: &MappedToplevel) {
+        if self.is_session_locked()
+            || (mapped.x11_activation.is_some() && self.input_method_is_suspended())
+        {
+            return;
+        }
+        let change = match mapped.x11_activation {
+            Some(X11OpeningActivation::Focus) => self
+                .shell
+                .focus_toplevel_revealing(&mapped.surface, Some(RevealIntent::Policy)),
+            Some(X11OpeningActivation::Urgency) => {
+                self.shell.mark_toplevel_urgent(&mapped.surface);
+                self.shell.focus_mapped_toplevel(mapped)
+            }
+            None => self.shell.focus_mapped_toplevel(mapped),
+        };
+        self.apply_keyboard_focus(change);
     }
 
     fn finish_removed_x11_surface(&mut self, root: &WlSurface) {

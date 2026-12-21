@@ -330,6 +330,10 @@ impl ShellState {
     /// retained xdg-activation policy for the managed view owning an X11 window
     pub(crate) fn x11_activation_policy(&self, window: u32) -> Option<OnActivate> {
         self.view_activation_policy(|view| view.x11_window_id() == Some(window))
+            .or_else(|| {
+                self.pending_x11_opening_policy(window)
+                    .and_then(|policy| policy.on_activate())
+            })
     }
 
     pub(in crate::shell) fn view_animation_spec(

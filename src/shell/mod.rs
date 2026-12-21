@@ -129,7 +129,7 @@ use view::View;
 pub(crate) use view::{
     IconAdmission, IconBudget, ViewIcon, ViewIconBuffer, ViewIconPixels, ViewKind,
 };
-pub(crate) use x11::X11WindowId;
+pub(crate) use x11::{X11OpeningActivation, X11WindowId};
 
 #[derive(Clone, Debug)]
 pub(crate) struct ToplevelSnapshot {

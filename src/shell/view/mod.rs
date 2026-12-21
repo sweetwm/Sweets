@@ -51,6 +51,7 @@ pub(super) struct View {
     // Late pre-map configures use the ordinary transaction fence at first map.
     opening_configure: Option<ConfigureFence>,
     pub(super) pending_launch: Option<super::LaunchContribution>,
+    pub(super) x11_opening_activation: Option<super::X11OpeningActivation>,
     close_protected_until: Option<Instant>,
     pub(super) pending_open_fade: bool,
     pub(super) pending_restore_fade: bool,
@@ -84,6 +85,7 @@ impl View {
             mapped_once: false,
             opening_configure: None,
             pending_launch: None,
+            x11_opening_activation: None,
             close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
@@ -123,6 +125,7 @@ impl View {
             mapped_once: false,
             opening_configure: None,
             pending_launch: None,
+            x11_opening_activation: None,
             close_protected_until: None,
             pending_open_fade: false,
             pending_restore_fade: false,
