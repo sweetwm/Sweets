@@ -126,6 +126,11 @@ impl MonitorRule {
         }
     }
 
+    /// returns this output to automatic placement
+    pub fn clear_position(&mut self) {
+        self.position = None;
+    }
+
     /// returns this validated rule with an explicit adaptive-sync request
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;

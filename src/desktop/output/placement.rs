@@ -82,6 +82,12 @@ pub(crate) struct OverlappingOutput {
     size: (i32, i32),
 }
 
+impl OverlappingOutput {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+}
+
 impl fmt::Display for OverlappingOutput {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
