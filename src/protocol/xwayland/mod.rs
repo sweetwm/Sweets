@@ -298,7 +298,6 @@ impl State {
             return;
         }
         tracing::trace!(window, ?property, "updated X11 property");
-        self.shell.refresh_pending_x11_properties(window);
         self.shell.refresh_x11_properties(window, property);
         self.sync_workspace_protocol();
         self.sync_foreign_toplevel_protocol();
@@ -366,7 +365,7 @@ impl State {
             self.set_toplevel_fullscreen(&root, None, fullscreen, true);
         } else {
             self.shell
-                .set_pending_x11_state(window, |state| state.fullscreen = fullscreen);
+                .set_pending_x11_state(window, |state| state.fullscreen = Some(fullscreen));
         }
     }
 
@@ -382,7 +381,7 @@ impl State {
             self.set_toplevel_maximized(&root, maximized, true);
         } else {
             self.shell
-                .set_pending_x11_state(window, |state| state.maximized = maximized);
+                .set_pending_x11_state(window, |state| state.maximized = Some(maximized));
         }
     }
 
@@ -398,7 +397,7 @@ impl State {
             self.set_toplevel_minimized(&root, minimized);
         } else {
             self.shell
-                .set_pending_x11_state(window, |state| state.minimized = minimized);
+                .set_pending_x11_state(window, |state| state.minimized = Some(minimized));
         }
     }
 
@@ -416,7 +415,7 @@ impl State {
         }
         if !self.shell.set_x11_stacking(window, stacking) {
             self.shell
-                .set_pending_x11_state(window, |state| state.stacking = stacking);
+                .set_pending_x11_state(window, |state| state.stacking = Some(stacking));
         }
         self.redraw_requested = true;
     }
@@ -425,7 +424,7 @@ impl State {
         let changed = self.shell.set_x11_attention(window, urgent);
         if !changed {
             self.shell
-                .set_pending_x11_state(window, |state| state.urgent = urgent);
+                .set_pending_x11_state(window, |state| state.urgent = Some(urgent));
         }
         self.redraw_requested |= changed;
         if changed {

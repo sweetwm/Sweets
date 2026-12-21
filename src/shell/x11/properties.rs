@@ -40,6 +40,15 @@ pub(crate) struct X11Properties {
     pub(super) size_hints: WindowSizeHints,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct PendingX11State {
+    pub(crate) fullscreen: Option<bool>,
+    pub(crate) maximized: Option<bool>,
+    pub(crate) minimized: Option<bool>,
+    pub(crate) stacking: Option<crate::desktop::StackingClass>,
+    pub(crate) urgent: Option<bool>,
+}
+
 impl X11Properties {
     pub(super) fn capture(surface: &X11Surface) -> Self {
         let size_hints = size_hints(surface);
@@ -72,6 +81,15 @@ impl X11Properties {
             initial_size: (geometry.size.w.max(1), geometry.size.h.max(1)),
             size_hints,
         }
+    }
+
+    pub(super) fn with_requests(mut self, requests: PendingX11State) -> Self {
+        self.fullscreen = requests.fullscreen.unwrap_or(self.fullscreen);
+        self.maximized = requests.maximized.unwrap_or(self.maximized);
+        self.minimized = requests.minimized.unwrap_or(self.minimized);
+        self.stacking = requests.stacking.unwrap_or(self.stacking);
+        self.urgent = requests.urgent.unwrap_or(self.urgent);
+        self
     }
 }
 

@@ -82,7 +82,7 @@ impl ShellState {
     pub(crate) fn set_pending_x11_state(
         &mut self,
         window: u32,
-        update: impl FnOnce(&mut super::properties::X11Properties),
+        update: impl FnOnce(&mut super::properties::PendingX11State),
     ) -> bool {
         let Some(pending) = self
             .pending_x11
@@ -91,7 +91,7 @@ impl ShellState {
         else {
             return false;
         };
-        update(&mut pending.properties);
+        update(&mut pending.state_requests);
         true
     }
 
@@ -109,16 +109,6 @@ impl ShellState {
             .find(|pending| pending.surface.window_id() == window)
         {
             pending.icon = icon;
-        }
-    }
-
-    pub(crate) fn refresh_pending_x11_properties(&mut self, window: u32) {
-        if let Some(pending) = self
-            .pending_x11
-            .iter_mut()
-            .find(|pending| pending.surface.window_id() == window)
-        {
-            pending.properties = super::properties::X11Properties::capture(&pending.surface);
         }
     }
 
