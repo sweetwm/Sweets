@@ -115,6 +115,7 @@
 --     enabled = true,
 --     mode = { 3840, 2160 },
 --     refresh_hz = 60,
+--     max_render_time = 6, -- The budget must fit the selected refresh interval.
 --     scale = 1.5,
 --     position = { 2560, 0 },
 --     transform = "normal",

@@ -56,7 +56,7 @@ impl NativeBackend {
         &mut self,
         rules: &[sweets_config::MonitorRule],
     ) -> Result<bool, NativeBackendError> {
-        let changed = !self.defer_while_inactive() && self.apply_effective_monitor_rules(rules)?;
+        let changed = self.apply_effective_monitor_rules(rules, self.defer_while_inactive())?;
         self.monitor_rules = rules.to_vec();
         self.runtime_monitor_rules = None;
         self.recovery_monitor_rules = None;
@@ -70,7 +70,7 @@ impl NativeBackend {
     ) -> Result<bool, NativeBackendError> {
         let effective = merge_monitor_rules(&self.monitor_rules, rules);
         let changed =
-            !self.defer_while_inactive() && self.apply_effective_monitor_rules(&effective)?;
+            self.apply_effective_monitor_rules(&effective, self.defer_while_inactive())?;
         self.runtime_monitor_rules = Some(rules.to_vec());
         self.recovery_monitor_rules = None;
         self.adaptive_sync_transition_failures.clear();
@@ -90,17 +90,23 @@ impl NativeBackend {
     fn apply_effective_monitor_rules(
         &mut self,
         rules: &[sweets_config::MonitorRule],
+        defer_rebuild: bool,
     ) -> Result<bool, NativeBackendError> {
-        let previous_rules = self.effective_monitor_rules();
-        let previous_handles = self.output_handles();
         let connected = self.connected_outputs()?;
         let resolved = resolve_desired_outputs(&connected, rules, self.panel_policy)?;
         let desired = resolved.desired;
         self.reject_forced_hdr(&desired)?;
+        validate_render_budgets(&desired, &self.accepted_render_budgets)?;
+        if defer_rebuild {
+            self.record_render_budgets(&desired);
+            return Ok(false);
+        }
         let placements = placements_for(&desired, &resolved.rules, &connected)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&desired)?;
         }
+        let previous_rules = self.effective_monitor_rules();
+        let previous_handles = self.output_handles();
         match self.rebuild_to(&desired, None) {
             Ok(topology_changed) => {
                 let state_changed = match self.apply_desired_output_states(&desired) {
@@ -121,6 +127,7 @@ impl NativeBackend {
                 };
                 let position_changed = self.apply_output_placements(&placements);
                 let changed = topology_changed || state_changed || position_changed;
+                self.record_render_budgets(&desired);
                 log_desired_state(&desired, changed);
                 Ok(changed)
             }
@@ -175,27 +182,23 @@ impl NativeBackend {
         let connected = self.connected_outputs()?;
         let resolved = resolve_desired_outputs(&connected, rules, self.panel_policy)?;
         self.reject_forced_hdr(&resolved.desired)?;
-        for desired in &resolved.desired {
-            if let Some(budget) = desired.max_render_time {
-                let previous = self
-                    .devices
-                    .values()
-                    .flat_map(|device| device.outputs())
-                    .find(|output| output.name() == desired.name)
-                    .and_then(|output| output.max_render_time());
-                if previous != Some(budget)
-                    && std::time::Duration::from_millis(u64::from(budget.milliseconds()))
-                        > crate::frame::refresh_interval(desired.mode.refresh_millihertz)
-                {
-                    return Err(OutputConfigError::RenderTimeTooLong(desired.name.clone()).into());
-                }
-            }
-        }
+        validate_render_budgets(&resolved.desired, &self.accepted_render_budgets)?;
         placements_for(&resolved.desired, &resolved.rules, &connected)?;
         for device in self.devices.values() {
             device.validate_crtc_allocation(&resolved.desired)?;
         }
         Ok(())
+    }
+
+    fn record_render_budgets(&mut self, desired: &[DesiredOutputState]) {
+        self.accepted_render_budgets = desired
+            .iter()
+            .filter_map(|output| {
+                output
+                    .max_render_time
+                    .map(|budget| (output.name.clone(), budget))
+            })
+            .collect();
     }
 
     /// the debug render already owns these outputs, so a rule cannot also signal HDR there
@@ -358,7 +361,7 @@ impl NativeBackend {
         let baseline = resolve_monitor_rules(&connected, &requested_rules);
         let mut rules = baseline.clone();
         loop {
-            match self.apply_effective_monitor_rules(&rules) {
+            match self.apply_effective_monitor_rules(&rules, false) {
                 Ok(changed) => {
                     if changed {
                         log_monitor_resolution(&connected, &requested_rules);
@@ -368,6 +371,17 @@ impl NativeBackend {
                     return Ok(changed);
                 }
                 Err(error) if recovery && !lost_session_access(&error) => {
+                    if let NativeBackendError::OutputConfig(OutputConfigError::RenderTimeTooLong(
+                        output,
+                    )) = &error
+                        && let Some(rule) = rules
+                            .iter_mut()
+                            .find(|rule| rule.connector() == Some(output))
+                    {
+                        *rule = rule.clone().with_max_render_time(None);
+                        warn!(output, %error, "using immediate rendering for this monitor");
+                        continue;
+                    }
                     if let Some(output) = reset_overlapping_position(&mut rules, &error) {
                         warn!(output, %error, "using automatic placement for an overlapping output");
                         continue;
@@ -414,6 +428,7 @@ impl NativeBackend {
                         let state_changed = self.apply_desired_output_states(&desired)?;
                         let changed =
                             self.apply_output_placements(&placements) || state_changed || changed;
+                        self.accepted_render_budgets.clear();
                         self.recovery_monitor_rules = Some(Vec::new());
                         self.adaptive_sync_transition_failures.clear();
                         return Ok(changed);
@@ -512,6 +527,22 @@ impl NativeBackend {
             .flat_map(super::device::NativeDrmDevice::outputs)
             .any(|output| output.adaptive_sync_mode() == sweets_config::AdaptiveSyncMode::OnDemand)
     }
+}
+
+fn validate_render_budgets(
+    desired: &[DesiredOutputState],
+    accepted: &HashMap<String, sweets_config::MaxRenderTime>,
+) -> Result<(), OutputConfigError> {
+    for output in desired {
+        if let Some(budget) = output.max_render_time
+            && accepted.get(&output.name) != Some(&budget)
+            && std::time::Duration::from_millis(u64::from(budget.milliseconds()))
+                > crate::frame::refresh_interval(output.mode.refresh_millihertz)
+        {
+            return Err(OutputConfigError::RenderTimeTooLong(output.name.clone()));
+        }
+    }
+    Ok(())
 }
 
 fn adaptive_sync_enabled(mode: sweets_config::AdaptiveSyncMode, eligible: bool) -> bool {
@@ -705,9 +736,9 @@ mod tests {
         ConnectedOutput, NativeBackendError, OutputPlacementError, PanelPolicy,
         adaptive_sync_enabled, disable_adaptive_sync, lost_session_access, merge_monitor_rules,
         placements_for, reset_hdr, reset_overlapping_position, reset_rgb_range,
-        resolve_desired_outputs,
+        resolve_desired_outputs, validate_render_budgets,
     };
-    use crate::backend::output_config::{AdvertisedMode, OutputIdentity};
+    use crate::backend::output_config::{AdvertisedMode, OutputConfigError, OutputIdentity};
 
     fn rule(name: &str, scale_units: u16) -> sweets_config::MonitorRule {
         sweets_config::MonitorRule::new(
@@ -720,6 +751,44 @@ mod tests {
             None,
         )
         .unwrap_or_else(|| panic!("test monitor rule must be valid"))
+    }
+
+    #[test]
+    fn only_a_previously_accepted_render_budget_can_exceed_the_mode_interval() {
+        let output = ConnectedOutput {
+            name: "DP-1".to_owned(),
+            identity: OutputIdentity::default(),
+            physical_size_mm: (0, 0),
+            internal: false,
+            modes: vec![AdvertisedMode {
+                size: (1920, 1080),
+                refresh_millihertz: 50_000,
+                preferred: true,
+            }],
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+            hdr_supported: false,
+        };
+        let budget = sweets_config::MaxRenderTime::new(20).expect("valid budget");
+        let mut desired = resolve_desired_outputs(
+            &[output],
+            &[rule("DP-1", 120).with_max_render_time(Some(budget))],
+            PanelPolicy::Unchanged,
+        )
+        .expect("valid mode")
+        .desired;
+        let mut accepted = std::collections::HashMap::new();
+        assert!(validate_render_budgets(&desired, &accepted).is_ok());
+
+        desired[0].mode.refresh_millihertz = 60_000;
+        assert!(matches!(
+            validate_render_budgets(&desired, &accepted),
+            Err(OutputConfigError::RenderTimeTooLong(output)) if output == "DP-1"
+        ));
+        accepted.insert("DP-1".to_owned(), budget);
+        assert!(validate_render_budgets(&desired, &accepted).is_ok());
+        desired[0].max_render_time = sweets_config::MaxRenderTime::new(21);
+        assert!(validate_render_budgets(&desired, &accepted).is_err());
     }
 
     #[test]
