@@ -144,12 +144,13 @@ impl State {
             .backend
             .native_mut()
             .ok_or_else(|| RuntimeError::message("nested backend cannot render a native frame"))?;
-        let status = match backend.render(&selected_outputs, &surfaces, &cursor, mode) {
-            Ok(status) => status,
-            Err(error) => {
+        let (status, error) = backend.render(&selected_outputs, &surfaces, &cursor, mode);
+        let modeset_error = match error {
+            Some(error) if error.rejected_modeset_output().is_none() => {
                 self.settle_visual_presentation();
                 return Err(error).context("rendering native outputs");
             }
+            error => error,
         };
         let callback_time = backend.elapsed();
         if status.session_deactivated {
@@ -206,6 +207,10 @@ impl State {
             })
             .collect::<Vec<_>>();
         self.accept_frame_round(now, callback_time, failures, &mut frames);
+        if let Some(error) = modeset_error {
+            self.settle_visual_presentation();
+            return Err(error).context("rendering native outputs");
+        }
         Ok(status)
     }
 }

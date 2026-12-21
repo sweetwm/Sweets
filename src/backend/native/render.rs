@@ -130,12 +130,12 @@ impl NativeBackend {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: crate::rendering::DisplayMode,
-    ) -> Result<NativeRenderStatus, NativeBackendError> {
+    ) -> (NativeRenderStatus, Option<NativeBackendError>) {
         if !self.rendering_active() {
-            return Ok(NativeRenderStatus::default());
+            return (NativeRenderStatus::default(), None);
         }
-        let mut status = NativeRenderStatus::default();
-        let mut access_loss = None;
+        let mut outcomes = Vec::with_capacity(targets.len());
+        let mut render_error = None;
         for device in self.devices.values_mut().filter(|device| {
             device.outputs().any(|output| {
                 targets
@@ -143,73 +143,73 @@ impl NativeBackend {
                     .any(|target| target.output == *output.output())
             })
         }) {
-            let outcomes = match device.render(targets, surfaces, cursor, mode) {
-                Ok(outcomes) => outcomes,
-                Err((output, source)) if source.is_session_access_loss() => {
-                    access_loss = Some((output, source));
-                    break;
-                }
-                Err((output, source)) => {
-                    return Err(NativeBackendError::RenderOutput { output, source });
-                }
-            };
-            for (output, result) in outcomes {
-                status.output_count += 1;
-                let outcome = result.outcome;
-                if let Some(tearing) = result.tearing {
-                    status.tearing.push((output.clone(), tearing));
-                }
-                status.resize_failed |= result.resize_failed;
-                status.opening_failed |= result.opening_failed;
-                status.closing_failed |= result.closing_failed;
-                if let Some(resources) = result.animation_resources {
-                    status.animation_resources.push((output.clone(), resources));
-                }
-                match outcome {
-                    RenderOutcome::Queued => status.queued_count += 1,
-                    RenderOutcome::Deferred => status.deferred_count += 1,
-                    RenderOutcome::QueueRetry => status.queue_retry_count += 1,
-                    RenderOutcome::NoDamage => status.no_damage_count += 1,
-                    RenderOutcome::PoweredOff => status.powered_off_count += 1,
-                }
-                trace!(
-                    output = output.name(),
-                    ?outcome,
-                    "native output render outcome"
-                );
-                if outcome == RenderOutcome::Queued {
-                    status.queued_outputs.push(output.clone());
-                } else if outcome == RenderOutcome::QueueRetry {
-                    status.queue_retry_outputs.push(output.clone());
-                } else if outcome == RenderOutcome::NoDamage {
-                    status.no_damage_outputs.push(output.clone());
-                }
-                if let Some(OutputRenderState {
-                    states,
-                    dmabuf_feedback,
-                }) = result.state
-                {
-                    status.frame_states.push(NativeFrameState {
+            if let Err((output, source)) =
+                device.render(targets, surfaces, cursor, mode, &mut outcomes)
+            {
+                if source.is_session_access_loss() {
+                    info!(
                         output,
-                        states,
-                        dmabuf_feedback,
-                    });
+                        %source,
+                        "DRM access was revoked before the session pause event; deferring rendering"
+                    );
+                    self.pause_session_devices(super::NativeSessionAccess::Deactivating);
+                    return (
+                        NativeRenderStatus {
+                            session_deactivated: true,
+                            ..NativeRenderStatus::default()
+                        },
+                        None,
+                    );
                 }
+                render_error = Some(NativeBackendError::RenderOutput { output, source });
+                break;
             }
         }
-        if let Some((output, error)) = access_loss {
-            info!(
-                output,
-                %error,
-                "DRM access was revoked before the session pause event; deferring rendering"
+        let mut status = NativeRenderStatus::default();
+        for (output, result) in outcomes {
+            status.output_count += 1;
+            let outcome = result.outcome;
+            if let Some(tearing) = result.tearing {
+                status.tearing.push((output.clone(), tearing));
+            }
+            status.resize_failed |= result.resize_failed;
+            status.opening_failed |= result.opening_failed;
+            status.closing_failed |= result.closing_failed;
+            if let Some(resources) = result.animation_resources {
+                status.animation_resources.push((output.clone(), resources));
+            }
+            match outcome {
+                RenderOutcome::Queued => status.queued_count += 1,
+                RenderOutcome::Deferred => status.deferred_count += 1,
+                RenderOutcome::QueueRetry => status.queue_retry_count += 1,
+                RenderOutcome::NoDamage => status.no_damage_count += 1,
+                RenderOutcome::PoweredOff => status.powered_off_count += 1,
+            }
+            trace!(
+                output = output.name(),
+                ?outcome,
+                "native output render outcome"
             );
-            self.pause_session_devices(super::NativeSessionAccess::Deactivating);
-            return Ok(NativeRenderStatus {
-                session_deactivated: true,
-                ..NativeRenderStatus::default()
-            });
+            if outcome == RenderOutcome::Queued {
+                status.queued_outputs.push(output.clone());
+            } else if outcome == RenderOutcome::QueueRetry {
+                status.queue_retry_outputs.push(output.clone());
+            } else if outcome == RenderOutcome::NoDamage {
+                status.no_damage_outputs.push(output.clone());
+            }
+            if let Some(OutputRenderState {
+                states,
+                dmabuf_feedback,
+            }) = result.state
+            {
+                status.frame_states.push(NativeFrameState {
+                    output,
+                    states,
+                    dmabuf_feedback,
+                });
+            }
         }
-        Ok(status)
+        (status, render_error)
     }
 
     pub(crate) fn complete_page_flip(
