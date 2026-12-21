@@ -189,9 +189,9 @@ impl NativeDrmDevice {
         surfaces: &[SceneElement],
         cursor: &CursorSnapshot,
         mode: crate::rendering::DisplayMode,
-    ) -> Result<Vec<(smithay::output::Output, OutputRenderResult)>, (String, ScanoutError)> {
+        outcomes: &mut Vec<(smithay::output::Output, OutputRenderResult)>,
+    ) -> Result<(), (String, ScanoutError)> {
         let (renderer, views) = self.gpu.render_context();
-        let mut outcomes = Vec::with_capacity(self.outputs.len());
         for output in &mut self.outputs {
             let Some(target) = targets
                 .iter()
@@ -207,7 +207,7 @@ impl NativeDrmDevice {
                 .map_err(|error| (output.name().to_owned(), error))?;
             outcomes.push((output.output().clone(), outcome));
         }
-        Ok(outcomes)
+        Ok(())
     }
 
     pub(super) fn shm_formats(
