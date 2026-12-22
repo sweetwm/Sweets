@@ -613,6 +613,43 @@ fn group_drop_carries_middle_focused_member_and_joins_target_bar() {
 }
 
 #[test]
+fn dropping_a_group_leaves_a_detached_tab_in_its_slot() {
+    let (mut desktop, views, workspace) = desktop(5);
+    let [moving, survivor, detached, target, target_peer] = views[..] else {
+        panic!("expected five tiles");
+    };
+    group(&mut desktop, &[moving, survivor, detached]);
+    let target_group = group(&mut desktop, &[target, target_peer]);
+    desktop.focus(moving);
+    let grab = desktop
+        .begin_tiled_move(moving, crate::desktop::TiledMoveAnchor::Preserve)
+        .expect("lift");
+    desktop.mark_move_overlay_moved(moving);
+    desktop.detach_group(detached);
+
+    desktop
+        .finish_tiled_move(
+            &grab,
+            (500.0, 10.0),
+            Some(TabDrop {
+                member: target,
+                side: TabDropSide::After,
+            }),
+        )
+        .expect("drop");
+
+    assert_eq!(desktop.view(detached).expect("detached tab").group, None);
+    assert_eq!(
+        desktop.view(survivor).expect("survivor").group,
+        Some(target_group)
+    );
+    assert_eq!(
+        desktop.workspace(workspace).expect("record").tiled_order,
+        [detached, target, moving, survivor, target_peer]
+    );
+}
+
+#[test]
 fn tab_tearoff_detaches_the_pressed_member_after_focus_changes() {
     let (mut desktop, views, workspace) = desktop(3);
     let original = group(&mut desktop, &views);
