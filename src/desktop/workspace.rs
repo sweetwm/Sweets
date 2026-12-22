@@ -42,7 +42,7 @@ impl WorkspaceOutput {
 
 /// where a tiled view moved to another workspace enters its order
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum TiledEntry {
+pub(super) enum TiledEntry<'a> {
     /// the destinations own rule
     Default,
     /// an index chosen for this move
@@ -51,7 +51,11 @@ pub(super) enum TiledEntry {
     Restored(usize),
     GroupRestored(usize, super::GroupId),
     /// one raw group run, inserted atomically before either workspace retiles
-    Group(Option<usize>, super::GroupId),
+    Group {
+        index: Option<usize>,
+        group: super::GroupId,
+        members: Option<&'a [ViewId]>,
+    },
     /// a complete raw scrolling column, retaining each member's group and sizing
     Column(ColumnId),
     /// an index inside this scrolling column which the view joins
@@ -604,20 +608,28 @@ impl DesktopState {
         None
     }
 
-    pub(super) fn carry_group_entry(&self, id: ViewId, entry: TiledEntry) -> TiledEntry {
+    pub(super) fn carry_group_entry<'a>(
+        &self,
+        id: ViewId,
+        entry: TiledEntry<'a>,
+    ) -> TiledEntry<'a> {
         let Some(group) = self.view(id).and_then(|view| view.group) else {
             return entry;
         };
         let index = match entry {
             TiledEntry::Column(_) => return entry,
             TiledEntry::Default => None,
-            TiledEntry::Group(index, _) => index,
+            TiledEntry::Group { index, .. } => index,
             TiledEntry::At(index)
             | TiledEntry::Restored(index)
             | TiledEntry::GroupRestored(index, _)
             | TiledEntry::Joined(index, _) => Some(index),
         };
-        TiledEntry::Group(index, group)
+        TiledEntry::Group {
+            index,
+            group,
+            members: None,
+        }
     }
 
     pub(super) fn move_focused_between_workspaces(
@@ -671,7 +683,7 @@ impl DesktopState {
         view_id: super::ViewId,
         target: WorkspaceRef,
         output: Option<WorkspaceOutput>,
-        tiled_entry: TiledEntry,
+        tiled_entry: TiledEntry<'_>,
         floating_migration: FloatingMigration,
     ) -> bool {
         if target
@@ -701,7 +713,9 @@ impl DesktopState {
             members
         } else {
             match tiled_entry {
-                TiledEntry::Group(_, _) => self.group_members(view_id),
+                TiledEntry::Group { members, .. } => {
+                    members.map_or_else(|| self.group_members(view_id), <[_]>::to_vec)
+                }
                 TiledEntry::Column(column) => {
                     let Some(run) = self
                         .column_runs(source)
@@ -769,7 +783,9 @@ impl DesktopState {
             | TiledEntry::Restored(index)
             | TiledEntry::GroupRestored(index, _)
             | TiledEntry::Joined(index, _) => Some(index),
-            TiledEntry::Group(index, _) => index.or_else(|| self.scrolling_insertion_index(target)),
+            TiledEntry::Group { index, .. } => {
+                index.or_else(|| self.scrolling_insertion_index(target))
+            }
             TiledEntry::Default | TiledEntry::Column(_) => self.scrolling_insertion_index(target),
         };
         for (offset, member) in members.iter().copied().enumerate() {
@@ -781,7 +797,9 @@ impl DesktopState {
             self.remove_from_workspace(source, member);
             self.views[index].workspace = target;
             self.views[index].group = match tiled_entry {
-                TiledEntry::GroupRestored(_, group) | TiledEntry::Group(_, group) => Some(group),
+                TiledEntry::GroupRestored(_, group) | TiledEntry::Group { group, .. } => {
+                    Some(group)
+                }
                 TiledEntry::Column(_) => self.views[index].group,
                 _ => None,
             };
@@ -790,7 +808,7 @@ impl DesktopState {
                 TiledEntry::Restored(_) | TiledEntry::GroupRestored(_, _) => {}
                 TiledEntry::Column(column) => self.views[index].column = Some(column),
                 TiledEntry::Joined(_, column) => self.join_column(member, column),
-                TiledEntry::Default | TiledEntry::At(_) | TiledEntry::Group(_, _) => {
+                TiledEntry::Default | TiledEntry::At(_) | TiledEntry::Group { .. } => {
                     self.views[index].column = None
                 }
             }

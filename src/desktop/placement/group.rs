@@ -27,10 +27,15 @@ impl DesktopState {
         target: crate::desktop::TabDrop,
         floating_migration: FloatingMigration,
     ) -> bool {
+        let mut members = self.group_members(grab.view_id);
+        if members.is_empty() {
+            members.push(grab.view_id);
+        }
+        members.retain(|id| grab.members.contains(id));
         self.join_drop_members(
             grab.view_id,
             grab.workspace,
-            &grab.members,
+            &members,
             target,
             floating_migration,
         )
@@ -81,7 +86,11 @@ impl DesktopState {
             let output = self.output_id_for_workspace(workspace);
             // an ungrouped tab drag carries one, a body drag carries its entire run
             let entry = if self.view(id).and_then(|view| view.group).is_some() {
-                TiledEntry::Group(Some(index), group)
+                TiledEntry::Group {
+                    index: Some(index),
+                    group,
+                    members: Some(members),
+                }
             } else {
                 TiledEntry::GroupRestored(index, group)
             };

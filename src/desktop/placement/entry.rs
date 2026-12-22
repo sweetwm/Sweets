@@ -13,7 +13,7 @@ impl DesktopState {
         view: ViewId,
         destination: WorkspaceRef,
         direction: Option<Direction>,
-    ) -> TiledEntry {
+    ) -> TiledEntry<'static> {
         if !self.participates_in_layout(view) || self.is_floating(view) {
             return TiledEntry::Default;
         }
