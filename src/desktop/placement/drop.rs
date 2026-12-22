@@ -66,15 +66,7 @@ impl DesktopState {
                         .output_id_for_workspace(grab.workspace)
                         .is_some_and(|host| host != output)))
         {
-            let entry = match self
-                .strip_target(workspace.into(), point.location)
-                .map(|target| {
-                    if grouped {
-                        target.into_group_column()
-                    } else {
-                        target
-                    }
-                }) {
+            let entry = match self.strip_target(workspace.into(), point.location, grouped) {
                 Some(target) => DropEntry::Strip(target),
                 None => DropEntry::Index(
                     self.prospective_index_at(workspace.into(), grab.view_id, point.location, 0)
@@ -91,16 +83,11 @@ impl DesktopState {
             .workspace(grab.workspace)
             .is_some_and(|record| record.layout == LayoutKind::Scrolling);
         if travelled && own_strip {
-            return Some(TiledDrop::OwnStrip(
-                self.strip_target(grab.workspace, point.location)
-                    .map(|target| {
-                        if grouped {
-                            target.into_group_column()
-                        } else {
-                            target
-                        }
-                    }),
-            ));
+            return Some(TiledDrop::OwnStrip(self.strip_target(
+                grab.workspace,
+                point.location,
+                grouped,
+            )));
         }
         if self.is_floating(grab.view_id) {
             return Some(TiledDrop::Insert {

@@ -26,14 +26,6 @@ pub(in crate::desktop) struct StripTarget {
 }
 
 impl StripTarget {
-    /// A tabbed group occupies one column and cannot share an ordinary column.
-    pub(in crate::desktop) fn into_group_column(mut self) -> Self {
-        if let StripDrop::Join { column, .. } = self.drop {
-            self.drop = StripDrop::Column(column + 1);
-        }
-        self
-    }
-
     /// the column a join enters, or the gap a new column opens in
     pub(in crate::desktop) fn shape(&self) -> LayoutRect {
         let lane = (
@@ -53,7 +45,7 @@ impl DesktopState {
         workspace: WorkspaceRef,
         point: (f64, f64),
     ) -> Option<StripEntry> {
-        let target = self.strip_target(workspace, point)?;
+        let target = self.strip_target(workspace, point, false)?;
         self.strip_entry(workspace, target.drop)
     }
 
@@ -63,6 +55,7 @@ impl DesktopState {
         &mut self,
         workspace: WorkspaceRef,
         point: (f64, f64),
+        grouped_source: bool,
     ) -> Option<StripTarget> {
         let record = self.workspace(workspace)?;
         if record.layout != LayoutKind::Scrolling {
@@ -96,7 +89,18 @@ impl DesktopState {
                 members: vec![cross],
             });
         }
-        let drop = layout::classify_drop(&shown, axes.point(point));
+        let drop = match layout::classify_drop(&shown, axes.point(point)) {
+            StripDrop::Join { column, .. } if grouped_source => StripDrop::Column(column + 1),
+            StripDrop::Join { column, .. }
+                if resolved
+                    .membership
+                    .iter()
+                    .any(|(id, index)| *index == column && self.group_shown(*id).is_some()) =>
+            {
+                StripDrop::AfterColumn(column)
+            }
+            drop => drop,
+        };
         Some(StripTarget {
             drop,
             shown,
@@ -119,11 +123,9 @@ impl DesktopState {
             StripDrop::Column(index) => {
                 StripEntry::Column(runs.get(index).map_or(order.len(), |run| run.start))
             }
+            StripDrop::AfterColumn(column) => StripEntry::Column(runs.get(column)?.end + 1),
             StripDrop::Join { column, member } => {
                 let run = runs.get(column)?;
-                if run.members.iter().any(|id| self.group_shown(*id).is_some()) {
-                    return Some(StripEntry::Column(run.end + 1));
-                }
                 let index = match run.members.get(member) {
                     Some(id) => position(*id)?,
                     None => position(*run.members.last()?)?.saturating_add(1),

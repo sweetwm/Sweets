@@ -18,7 +18,12 @@ pub(crate) struct ShownColumn {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum StripDrop {
     Column(usize),
-    Join { column: usize, member: usize },
+    /// Immediately after this column's run, before any unrelated dormant entries.
+    AfterColumn(usize),
+    Join {
+        column: usize,
+        member: usize,
+    },
 }
 
 /// which edge of a column a pointer resize drags
@@ -74,13 +79,14 @@ pub(crate) fn drop_shape(
             .copied()
             .reduce(|first, second| (first.0.min(second.0), first.1.max(second.1)))
     };
-    if let StripDrop::Join { column, .. } = drop
-        && let Some(shown) = columns.get(column)
-    {
-        return (shown.span, members(shown).unwrap_or(lane.1));
-    }
-    let StripDrop::Column(index) = drop else {
-        return lane;
+    let index = match drop {
+        StripDrop::Column(index) => index,
+        StripDrop::AfterColumn(column) => column + 1,
+        StripDrop::Join { column, .. } => {
+            return columns
+                .get(column)
+                .map_or(lane, |shown| (shown.span, members(shown).unwrap_or(lane.1)));
+        }
     };
     let Some(across) = columns
         .iter()
