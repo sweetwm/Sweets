@@ -1,7 +1,7 @@
 use super::center;
 use crate::{
     desktop::{
-        DesktopState, OutputDescriptor, OutputId, OutputMemory, OutputRecord, WorkspaceId,
+        DesktopState, OutputDescriptor, OutputId, OutputMemory, OutputRecord, ViewId, WorkspaceId,
         WorkspaceRef,
     },
     layout::LayoutRect,
@@ -49,6 +49,7 @@ impl DesktopState {
                     })
                     .map(|output| output.id)
             });
+        let hidden_fullscreen_owners = self.hidden_fullscreen_owners();
         let mut outputs = std::mem::take(&mut self.outputs);
         for output in &mut outputs {
             if output
@@ -85,7 +86,7 @@ impl DesktopState {
             }
             self.evacuate_disabled_shared_workspaces(target, previous_selected);
         }
-        self.finish_output_transition(outputs);
+        self.finish_output_transition(outputs, &hidden_fullscreen_owners);
         true
     }
 
@@ -150,6 +151,7 @@ impl DesktopState {
     }
 
     pub(crate) fn sync_outputs(&mut self, active: Vec<OutputDescriptor>) {
+        let hidden_fullscreen_owners = self.hidden_fullscreen_owners();
         let previous = std::mem::take(&mut self.outputs);
         self.remember_output_assignments(&previous);
         let selected_workspace = self.selected_workspace_from(&previous);
@@ -174,7 +176,7 @@ impl DesktopState {
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
 
-        self.finish_output_transition(outputs);
+        self.finish_output_transition(outputs, &hidden_fullscreen_owners);
     }
 
     pub(crate) fn replace_workspace_rules(
@@ -187,12 +189,13 @@ impl DesktopState {
         }
         let before = self.output_policy_snapshot();
         let selected_workspace = self.selected_numbered_workspace_id();
+        let hidden_fullscreen_owners = self.hidden_fullscreen_owners();
         self.workspace_pins = next;
         let mut outputs = std::mem::take(&mut self.outputs);
         let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
-        self.finish_output_transition(outputs);
+        self.finish_output_transition(outputs, &hidden_fullscreen_owners);
         before != self.output_policy_snapshot()
     }
 
@@ -368,7 +371,28 @@ impl DesktopState {
         }
     }
 
-    pub(super) fn finish_output_transition(&mut self, outputs: Vec<OutputRecord>) {
+    pub(super) fn hidden_fullscreen_owners(&self) -> Vec<(ViewId, OutputId)> {
+        self.workspaces
+            .iter()
+            .map(|workspace| workspace.id)
+            .filter(|workspace| self.output_id_for_workspace(*workspace).is_none())
+            .filter_map(|workspace| self.fullscreen_owner(workspace))
+            .collect()
+    }
+
+    fn fullscreen_owner(&self, workspace: WorkspaceRef) -> Option<(ViewId, OutputId)> {
+        let view = self
+            .cover_for_workspace(workspace)
+            .filter(|view| self.is_fullscreen(*view))?;
+        let owner = self.numbered_workspace_owner(workspace.numbered()?)?;
+        Some((view, owner))
+    }
+
+    pub(super) fn finish_output_transition(
+        &mut self,
+        outputs: Vec<OutputRecord>,
+        hidden_fullscreen_owners: &[(ViewId, OutputId)],
+    ) {
         for output in &outputs {
             if let Some(workspace) = output.workspace {
                 let set_home = self
@@ -394,13 +418,18 @@ impl DesktopState {
                     || self.views.iter().any(|view| view.workspace == workspace.id)
             });
         }
-        let hidden_covers = self
+        let covers_to_exit = self
             .workspaces
             .iter()
             .map(|workspace| workspace.id)
             .filter(|workspace| self.output_id_for_workspace(*workspace).is_none())
+            // fallback assignment must not make an orphaned fullscreen look retained
+            .filter(|workspace| {
+                self.fullscreen_owner(*workspace)
+                    .is_none_or(|owner| !hidden_fullscreen_owners.contains(&owner))
+            })
             .collect::<Vec<_>>();
-        for workspace in hidden_covers {
+        for workspace in covers_to_exit {
             self.exit_cover(workspace);
         }
         self.remember_output_assignments_from_active();

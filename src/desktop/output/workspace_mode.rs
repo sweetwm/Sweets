@@ -2,6 +2,7 @@ use crate::desktop::{DesktopState, ViewId, ViewPresentation, WorkspaceId, Worksp
 
 impl DesktopState {
     pub(super) fn replace_per_monitor_workspace_count(&mut self, count: u8) -> bool {
+        let hidden_fullscreen_owners = self.hidden_fullscreen_owners();
         let previous_selected = self.selected_numbered_workspace_id();
         if count < self.workspace_count {
             let focused = self.focused();
@@ -51,7 +52,7 @@ impl DesktopState {
         let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
-        self.finish_output_transition(outputs);
+        self.finish_output_transition(outputs, &hidden_fullscreen_owners);
         true
     }
 
@@ -59,6 +60,7 @@ impl DesktopState {
         if self.workspace_mode == mode {
             return false;
         }
+        let hidden_fullscreen_owners = self.hidden_fullscreen_owners();
         match mode {
             sweets_config::WorkspaceMode::Shared => self.convert_to_shared_workspaces(),
             sweets_config::WorkspaceMode::PerMonitor => self.convert_to_per_monitor_workspaces(),
@@ -72,7 +74,7 @@ impl DesktopState {
         let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
-        self.finish_output_transition(outputs);
+        self.finish_output_transition(outputs, &hidden_fullscreen_owners);
         true
     }
 
