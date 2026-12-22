@@ -334,6 +334,12 @@ impl WindowVisibilityFade {
         {
             return false;
         }
+        // a rebased or bypassing clock can predict a time behind the pose on
+        // screen. Holding that pose keeps this frame's demand, where refusing
+        // it would end a layer or opening fade's redraw chain mid-travel
+        let sampled_at = self
+            .accepted_at
+            .map_or(sampled_at, |accepted| sampled_at.max(accepted));
         let (progress, endpoint) = match self.phase {
             VisibilityPhase::Waiting(_) => return false,
             // the source frame is the exact sample already on screen, so an
@@ -687,6 +693,26 @@ mod tests {
         assert!(close.prepare(Duration::from_millis(300)));
         assert_eq!(close.scene_sample().alpha, 0.0);
         assert!(close.accept());
+    }
+
+    #[test]
+    fn an_earlier_frame_time_holds_the_accepted_pose_instead_of_rewinding() {
+        let mut close = fade(fade_spec());
+        assert!(close.begin(VisibilityDirection::Out));
+        assert!(close.prepare(Duration::from_millis(1000)));
+        assert!(!close.accept());
+        assert!(close.prepare(Duration::from_millis(1050)));
+        assert!(!close.accept());
+        assert_eq!(close.accepted_sample().alpha, 0.5);
+
+        // a faster refresh after a rebase predicts 8 ms behind the last frame
+        assert!(close.prepare(Duration::from_millis(1042)));
+        assert_eq!(close.scene_sample().alpha, 0.5);
+        assert!(!close.accept());
+        assert_eq!(close.accepted_sample().alpha, 0.5);
+
+        assert!(close.prepare(Duration::from_millis(1060)));
+        assert!((close.scene_sample().alpha - 0.4).abs() < 1e-6);
     }
 
     #[test]
