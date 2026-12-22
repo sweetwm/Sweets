@@ -29,7 +29,7 @@ fn setup() -> (DesktopState, sweets_config::Config, ScratchpadName) {
     )
 }
 
-fn attach(desktop: &mut DesktopState) -> ViewId {
+fn claim(desktop: &mut DesktopState) -> ViewId {
     let root = desktop.create_view(false).expect("view ID");
     assert!(desktop.claim_scratchpad(
         root,
@@ -37,6 +37,11 @@ fn attach(desktop: &mut DesktopState) -> ViewId {
         &OpeningPolicy::default(),
         None
     ));
+    root
+}
+
+fn attach(desktop: &mut DesktopState) -> ViewId {
+    let root = claim(desktop);
     desktop.prepare_scratchpad_map(root);
     desktop.map_view_with_focus(root, desktop.auto_focus_on_map(root));
     root
@@ -124,6 +129,49 @@ fn pending_toggle_failure_expiry_and_context_changes_never_reuse_old_authority()
     let root = attach(&mut desktop);
     assert!(!desktop.is_visible(root));
     assert_ne!(desktop.focused(), Some(root));
+}
+
+#[test]
+fn renewed_summon_rehosts_first_map_and_remembers_opening_placement() {
+    let (mut desktop, _, name) = setup();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("test", LayoutRect::new((0, 0), (1000, 800))),
+        OutputDescriptor::test("right", LayoutRect::new((1000, 120), (1200, 900))),
+    ]);
+    let now = Instant::now();
+    assert!(
+        desktop
+            .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
+            .launch
+            .is_some()
+    );
+    let root = claim(&mut desktop);
+    let initial = desktop
+        .view(root)
+        .and_then(|view| view.floating_geometry)
+        .expect("opening geometry");
+
+    assert!(desktop.focus_output_named("right"));
+    let renewal = desktop.request_scratchpad(&name, Action::Show, now, Duration::ZERO);
+    assert!(renewal.changed && renewal.launch.is_none());
+    desktop.prepare_scratchpad_map(root);
+    desktop.map_view_with_focus(root, desktop.auto_focus_on_map(root));
+    assert_eq!(desktop.focused(), Some(root));
+    assert_eq!(
+        desktop.target(root),
+        Some(LayoutRect::new(
+            (initial.location.0 + 1000, initial.location.1 + 120),
+            initial.size
+        ))
+    );
+
+    assert!(desktop.focus_output_named("test"));
+    assert!(
+        desktop
+            .request_scratchpad(&name, Action::Show, now, Duration::ZERO)
+            .changed
+    );
+    assert_eq!(desktop.target(root), Some(initial));
 }
 
 #[test]
