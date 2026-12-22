@@ -4,6 +4,19 @@ use super::lifecycle::nearest_output;
 use crate::desktop::{DesktopState, OutputId, OutputRecord, WorkspaceId, WorkspacePin};
 
 impl DesktopState {
+    pub(in crate::desktop) fn workspace_pin_allows_output(
+        &self,
+        workspace: WorkspaceId,
+        output: OutputId,
+    ) -> bool {
+        !self.workspace_pins.iter().any(|pin| {
+            pin.workspace.number() == workspace.number()
+                && self
+                    .resolve_workspace_pin(pin, &self.outputs)
+                    .is_some_and(|owner| owner != output)
+        })
+    }
+
     pub(in crate::desktop) fn resolve_workspace_pin(
         &self,
         pin: &WorkspacePin,
