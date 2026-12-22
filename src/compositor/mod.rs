@@ -1516,28 +1516,30 @@ impl State {
     }
 
     fn update_commit_timing_timer(&mut self, loop_handle: &calloop::LoopHandle<'static, State>) {
-        let next_deadline = self.next_commit_timing_deadline();
+        let next_wake = self.next_commit_timing_wake();
         if self
             .commit_timing_timer
             .as_ref()
-            .is_some_and(|(_, deadline)| Some(*deadline) == next_deadline)
+            .is_some_and(|(_, wake)| Some(*wake) == next_wake)
         {
             return;
         }
         if let Some((token, _)) = self.commit_timing_timer.take() {
             loop_handle.remove(token);
         }
-        let Some(deadline) = next_deadline else {
+        let Some(wake) = next_wake else {
             return;
         };
         let now = crate::frame::monotonic_now();
-        let delay = self.commit_timing_wakeup(deadline, now);
-        match loop_handle.insert_source(Timer::from_duration(delay), move |_, _, state| {
-            state.commit_timing_timer = None;
-            state.handle_commit_timing_wakeup(crate::frame::monotonic_now());
-            TimeoutAction::Drop
-        }) {
-            Ok(token) => self.commit_timing_timer = Some((token, deadline)),
+        match loop_handle.insert_source(
+            Timer::from_duration(wake.saturating_sub(now)),
+            move |_, _, state| {
+                state.commit_timing_timer = None;
+                state.handle_commit_timing_wakeup(crate::frame::monotonic_now());
+                TimeoutAction::Drop
+            },
+        ) {
+            Ok(token) => self.commit_timing_timer = Some((token, wake)),
             Err(error) => {
                 warn!(%error, "could not register commit-timing deadline");
                 self.handle_commit_timing_wakeup(now);

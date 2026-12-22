@@ -17,7 +17,12 @@ impl State {
         }
         let now = crate::frame::monotonic_now();
         let target = self.output_frame_target(&output, now);
-        self.prepare_frame_round(now, &[(output.clone(), target, target)], &[output.name()]);
+        self.prepare_frame_round(
+            now,
+            &[(output.clone(), target, target)],
+            &[output.name()],
+            true,
+        );
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let mode = self.display_mode();
