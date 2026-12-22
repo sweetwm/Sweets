@@ -391,15 +391,13 @@ impl State {
             );
             return false;
         }
-        if target == crate::desktop::FloatingMove::Edge && self.window_grab_active() {
+        if self.window_grab_active() {
             debug!(
                 ?direction,
-                "floating edge move refused an active window grab"
+                ?target,
+                "floating move refused an active window grab"
             );
             return false;
-        }
-        if target == crate::desktop::FloatingMove::Step {
-            self.cancel_window_grab();
         }
         let changed = self.shell.move_focused_floating(direction, target);
         if changed {
@@ -475,7 +473,14 @@ impl State {
         if self.is_session_locked() {
             return false;
         }
-        self.cancel_window_grab();
+        if self.window_grab_active() {
+            debug!(
+                ?axis,
+                ?direction,
+                "floating resize refused an active window grab"
+            );
+            return false;
+        }
         let changed = self.shell.resize_focused_floating(axis, direction);
         if changed {
             self.repair_pointer();
