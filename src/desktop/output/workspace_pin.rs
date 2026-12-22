@@ -198,7 +198,10 @@ impl DesktopState {
                 .find(|(target, _)| target.number() == selected.number())
                 .map_or(selected, |(target, _)| *target)
         });
-        for (target, _) in &connected {
+        for (target, owner) in &connected {
+            if let Some(output) = outputs.iter().find(|output| output.id == *owner) {
+                self.relocate_workspace(*target, output.work_area, None);
+            }
             let sources = self
                 .workspaces
                 .iter()

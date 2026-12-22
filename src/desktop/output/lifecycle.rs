@@ -1,8 +1,8 @@
 use super::center;
 use crate::{
     desktop::{
-        DesktopState, OutputDescriptor, OutputId, OutputMemory, OutputRecord, ViewMode,
-        WorkspaceId, WorkspaceRef, floating,
+        DesktopState, OutputDescriptor, OutputId, OutputMemory, OutputRecord, WorkspaceId,
+        WorkspaceRef,
     },
     layout::LayoutRect,
 };
@@ -25,67 +25,7 @@ impl DesktopState {
             previous_selected.is_some_and(|workspace| workspace.number() > count);
         let target = WorkspaceId::shared(count);
 
-        if count < self.workspace_count {
-            let disabled = self
-                .workspaces
-                .iter()
-                .filter_map(|workspace| workspace.id.numbered())
-                .filter(|workspace| workspace.number() > count)
-                .collect::<Vec<_>>();
-            let mut tiled = Vec::new();
-            let mut floating_order = Vec::new();
-            let mut migrated_focus = None;
-
-            for workspace_id in &disabled {
-                if let Some(workspace) = self.workspace_mut((*workspace_id).into()) {
-                    tiled.append(&mut workspace.tiled_order);
-                    floating_order.append(&mut workspace.floating_stack);
-                    if previous_selected == Some(*workspace_id) || migrated_focus.is_none() {
-                        migrated_focus = workspace.focused.take();
-                    } else {
-                        workspace.focused = None;
-                    }
-                }
-            }
-
-            let target_bounds = self
-                .workspace(target.into())
-                .and_then(|workspace| workspace.last_bounds)
-                .or_else(|| {
-                    self.outputs
-                        .iter()
-                        .find(|output| output.workspace == Some(target))
-                        .map(|output| output.work_area)
-                });
-            for view in self.views.iter_mut().filter(|view| {
-                view.workspace
-                    .numbered()
-                    .is_some_and(|workspace| workspace.number() > count)
-            }) {
-                view.workspace = target.into();
-                if matches!(
-                    view.presentation,
-                    super::super::ViewPresentation::Maximized
-                        | super::super::ViewPresentation::Fullscreen
-                ) {
-                    view.presentation = super::super::ViewPresentation::Normal;
-                }
-                if view.mode == ViewMode::Floating
-                    && let (Some(bounds), Some(geometry)) = (target_bounds, view.floating_geometry)
-                {
-                    view.floating_geometry = Some(floating::clamp_recoverable(geometry, bounds));
-                }
-            }
-
-            if let Some(workspace) = self.workspace_mut(target.into()) {
-                workspace.tiled_order.extend(tiled);
-                workspace.floating_stack.extend(floating_order);
-                if selected_was_disabled {
-                    workspace.focused = migrated_focus.or(workspace.focused);
-                }
-            }
-        }
-
+        let shrinking = count < self.workspace_count;
         self.workspace_count = count;
         for memory in &mut self.output_memory {
             if memory
@@ -135,8 +75,78 @@ impl DesktopState {
         let selected_workspace = self.reconcile_workspace_pins(&mut outputs, selected_workspace);
         self.fill_unassigned_outputs(&mut outputs);
         self.restore_selected_workspace(&outputs, selected_workspace);
+        if shrinking {
+            // Settle the survivor's old frame before joining views from other frames.
+            if let Some(output) = outputs
+                .iter()
+                .find(|output| output.workspace == Some(target))
+            {
+                self.relocate_workspace(target, output.work_area, None);
+            }
+            self.evacuate_disabled_shared_workspaces(target, previous_selected);
+        }
         self.finish_output_transition(outputs);
         true
+    }
+
+    fn evacuate_disabled_shared_workspaces(
+        &mut self,
+        target: WorkspaceId,
+        previous_selected: Option<WorkspaceId>,
+    ) {
+        use super::super::ViewPresentation;
+
+        let disabled = self
+            .workspaces
+            .iter()
+            .filter_map(|workspace| workspace.id.numbered())
+            .filter(|source| source.number() > target.number())
+            .collect::<Vec<_>>();
+        let mut target_bounds = self
+            .workspace(target.into())
+            .and_then(|record| record.last_bounds);
+        let mut tiled = Vec::new();
+        let mut floating = Vec::new();
+        let mut migrated_focus = None;
+
+        for source in disabled {
+            let Some(workspace) = self.workspace_mut(source.into()) else {
+                continue;
+            };
+            tiled.append(&mut workspace.tiled_order);
+            floating.append(&mut workspace.floating_stack);
+            let focused = workspace.focused.take();
+            if previous_selected == Some(source) || migrated_focus.is_none() {
+                migrated_focus = focused;
+            }
+            let source_bounds = workspace.last_bounds;
+            target_bounds = target_bounds.or(source_bounds);
+            for view in self
+                .views
+                .iter_mut()
+                .filter(|view| view.workspace == source.into())
+            {
+                if let Some(bounds) = target_bounds {
+                    view.relocate_floating_geometry(source_bounds.unwrap_or(bounds), bounds);
+                }
+                view.workspace = target.into();
+                if matches!(
+                    view.presentation,
+                    ViewPresentation::Maximized | ViewPresentation::Fullscreen
+                ) {
+                    view.presentation = ViewPresentation::Normal;
+                }
+            }
+        }
+
+        if let Some(workspace) = self.workspace_mut(target.into()) {
+            workspace.last_bounds = target_bounds;
+            workspace.tiled_order.extend(tiled);
+            workspace.floating_stack.extend(floating);
+            if previous_selected.is_some_and(|previous| previous.number() > target.number()) {
+                workspace.focused = migrated_focus.or(workspace.focused);
+            }
+        }
     }
 
     pub(crate) fn sync_outputs(&mut self, active: Vec<OutputDescriptor>) {
@@ -200,23 +210,8 @@ impl DesktopState {
                 .views
                 .iter_mut()
                 .filter(|view| view.workspace == WorkspaceRef::from(workspace_id))
-                .filter(|view| view.pin.is_none())
             {
-                let Some(geometry) = view.floating_geometry else {
-                    continue;
-                };
-                let translated = LayoutRect::new(
-                    (
-                        bounds.location.0.saturating_add(
-                            geometry.location.0.saturating_sub(old_bounds.location.0),
-                        ),
-                        bounds.location.1.saturating_add(
-                            geometry.location.1.saturating_sub(old_bounds.location.1),
-                        ),
-                    ),
-                    geometry.size,
-                );
-                view.floating_geometry = Some(floating::clamp_recoverable(translated, bounds));
+                view.relocate_floating_geometry(old_bounds, bounds);
             }
         }
         if let Some(workspace) = self.workspace_mut(workspace_id.into()) {
@@ -409,8 +404,8 @@ impl DesktopState {
             self.exit_cover(workspace);
         }
         self.remember_output_assignments_from_active();
-        self.retile_all();
         self.carry_pinned_views();
+        self.retile_all();
         self.repair_focus();
     }
 

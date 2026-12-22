@@ -783,6 +783,18 @@ fn axis_snap_edges(near: bool, far: bool) -> SnapEdges {
     }
 }
 
+impl super::ViewRecord {
+    /// rebases a live or saved rectangle during a workspace transfer
+    pub(super) fn relocate_floating_geometry(&mut self, from: LayoutRect, to: LayoutRect) {
+        // A pin keeps its rectangle in the anchor output's coordinate space.
+        if self.pin.is_none()
+            && let Some(geometry) = self.floating_geometry
+        {
+            self.floating_geometry = Some(translate_recoverable(geometry, from, to));
+        }
+    }
+}
+
 /// carries a floating rectangle from one area to another at the same offset
 pub(super) fn translate_recoverable(
     geometry: LayoutRect,
