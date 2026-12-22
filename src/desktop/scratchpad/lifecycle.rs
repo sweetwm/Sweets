@@ -227,16 +227,7 @@ impl DesktopState {
             .filter(|view| view.workspace == source && view.id != id)
             .map(|view| view.id)
             .collect::<Vec<_>>();
-        let target = self.scratchpads[index]
-            .last_host
-            .filter(|host| self.workspace((*host).into()).is_some())
-            .or_else(|| self.selected_numbered_workspace_id())
-            .or_else(|| {
-                self.workspaces
-                    .iter()
-                    .find_map(|record| record.id.numbered())
-            })
-            .unwrap_or(super::super::DEFAULT_WORKSPACE);
+        let target = self.scratchpad_release_workspace(self.scratchpads[index].last_host);
         self.release_scratchpad_root(id, target);
         if hidden {
             for survivor in survivors {
@@ -244,6 +235,26 @@ impl DesktopState {
             }
         }
         self.prune_scratchpads();
+    }
+
+    pub(super) fn scratchpad_release_workspace(
+        &self,
+        last_host: Option<WorkspaceId>,
+    ) -> WorkspaceId {
+        if let Some(host) = last_host {
+            if self.workspace_enabled(host) && self.workspace(host.into()).is_some() {
+                return host;
+            }
+            tracing::debug!(?host, "scratchpad release skipped unavailable last host");
+        }
+        self.selected_numbered_workspace_id()
+            .or_else(|| {
+                self.workspaces
+                    .iter()
+                    .filter_map(|record| record.id.numbered())
+                    .find(|&workspace| self.workspace_enabled(workspace))
+            })
+            .unwrap_or(super::super::DEFAULT_WORKSPACE)
     }
 
     pub(in crate::desktop) fn scratchpad_record(

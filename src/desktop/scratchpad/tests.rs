@@ -234,6 +234,8 @@ fn withdrawal_retires_membership_and_stale_process_failure_cannot_detach_a_root(
 #[test]
 fn outputless_withdrawal_releases_surviving_children_without_revealing_them() {
     let (mut desktop, _, name) = setup();
+    let host = WorkspaceId::shared(2);
+    assert!(desktop.switch_workspace(host));
     let root = attach(&mut desktop);
     let workspace = desktop.workspace_for_view(root).expect("root membership");
     let child = desktop
@@ -245,16 +247,54 @@ fn outputless_withdrawal_releases_surviving_children_without_revealing_them() {
     assert!(desktop.unmap_view(root));
     assert!(!desktop.is_scratchpad(root) && !desktop.is_scratchpad(child));
     assert!(desktop.is_minimized(child));
+    assert_eq!(desktop.workspace_for_view(child), Some(host.into()));
     desktop.sync_outputs(vec![OutputDescriptor::test(
         "test",
         LayoutRect::new((0, 0), (1000, 800)),
     )]);
+    assert_eq!(desktop.restore_last_minimized(), Some(child));
+    assert!(desktop.is_visible(child));
     assert!(
         desktop
             .request_scratchpad(&name, Action::Show, Instant::now(), Duration::from_secs(10))
             .launch
             .is_some()
     );
+}
+
+#[test]
+fn hidden_scratchpad_release_uses_an_enabled_workspace_after_shrink() {
+    for remove_root in [true, false] {
+        for outputless in [false, true] {
+            let (mut desktop, _, name) = setup();
+            let host = WorkspaceId::shared(5);
+            assert!(desktop.switch_workspace(host));
+            let root = attach(&mut desktop);
+            let workspace = desktop.workspace_for_view(root).expect("tool workspace");
+            let child = desktop
+                .create_view_on_workspace_ref(true, workspace)
+                .expect("child");
+            assert!(desktop.set_view_parent(child, Some(root)));
+            assert!(desktop.map_view_with_focus(child, false));
+            desktop.request_scratchpad(&name, Action::Hide, Instant::now(), Duration::ZERO);
+            assert!(desktop.replace_workspace_count(3));
+            if outputless {
+                desktop.sync_outputs(Vec::new());
+            }
+
+            if remove_root {
+                assert!(desktop.remove_view(root));
+            } else {
+                assert!(desktop.set_view_parent(child, None));
+                assert!(desktop.is_scratchpad(root));
+            }
+
+            let target = WorkspaceId::shared(if outputless { 1 } else { 3 });
+            assert_eq!(desktop.workspace_for_view(child), Some(target.into()));
+            assert!(desktop.is_minimized(child) && desktop.is_floating(child));
+            assert!(!desktop.is_visible(child));
+        }
+    }
 }
 
 #[test]
