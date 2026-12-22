@@ -99,7 +99,7 @@ impl DesktopState {
             }
             current = view.parent;
         }
-        false
+        current.is_none()
     }
 
     pub(in crate::desktop) fn special_allows_view(&self, id: ViewId) -> bool {
