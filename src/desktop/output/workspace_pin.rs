@@ -152,12 +152,10 @@ impl DesktopState {
                 winners.push((output.id, winner));
             }
         }
-        for (_, workspace) in &winners {
-            for output in outputs.iter_mut() {
-                if output.workspace == Some(*workspace) {
-                    output.workspace = None;
-                }
-            }
+        for output in outputs.iter_mut() {
+            output.workspace = output
+                .workspace
+                .filter(|workspace| workspace_allowed_on_output(*workspace, output.id, &connected));
         }
         for (owner, workspace) in winners {
             if let Some(output) = outputs.iter_mut().find(|output| output.id == owner) {
