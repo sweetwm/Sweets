@@ -4,6 +4,7 @@ impl DesktopState {
     pub(super) fn replace_per_monitor_workspace_count(&mut self, count: u8) -> bool {
         let previous_selected = self.selected_numbered_workspace_id();
         if count < self.workspace_count {
+            let focused = self.focused();
             let disabled = self
                 .workspaces
                 .iter()
@@ -14,7 +15,16 @@ impl DesktopState {
                 let Some(output) = source.output() else {
                     continue;
                 };
-                self.evacuate_workspace(source, WorkspaceId::for_output(count, output));
+                let target = WorkspaceId::for_output(count, output);
+                self.evacuate_workspace(source, target);
+                if previous_selected == Some(source)
+                    && let Some(focused) = focused
+                    && self.workspace_for_view(focused) == Some(target.into())
+                    && self.participates_in_layout(focused)
+                    && let Some(workspace) = self.workspace_mut(target.into())
+                {
+                    workspace.focused = Some(focused);
+                }
             }
         }
         self.workspace_count = count;
