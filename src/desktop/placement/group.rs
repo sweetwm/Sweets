@@ -25,8 +25,15 @@ impl DesktopState {
         &mut self,
         grab: &TiledMove,
         target: crate::desktop::TabDrop,
+        floating_migration: FloatingMigration,
     ) -> bool {
-        self.join_drop_members(grab.view_id, grab.workspace, &grab.members, target)
+        self.join_drop_members(
+            grab.view_id,
+            grab.workspace,
+            &grab.members,
+            target,
+            floating_migration,
+        )
     }
 
     pub(crate) fn join_floating_on_tab(
@@ -43,7 +50,7 @@ impl DesktopState {
         }
         self.detach_group(id);
         self.clear_move_overlay(id);
-        Some(self.join_drop_members(id, source, &[id], target))
+        Some(self.join_drop_members(id, source, &[id], target, FloatingMigration::Preserve))
     }
 
     fn join_drop_members(
@@ -52,6 +59,7 @@ impl DesktopState {
         source: crate::desktop::WorkspaceRef,
         members: &[crate::desktop::ViewId],
         target: crate::desktop::TabDrop,
+        floating_migration: FloatingMigration,
     ) -> bool {
         let Some(view) = self.view(target.member) else {
             return false;
@@ -72,24 +80,18 @@ impl DesktopState {
         if changed {
             let output = self.output_id_for_workspace(workspace);
             // an ungrouped tab drag carries one, a body drag carries its entire run
-            let moved = if self.view(id).and_then(|view| view.group).is_some() {
-                self.move_view_between_workspaces_at(
-                    id,
-                    workspace,
-                    output.map(crate::desktop::workspace::WorkspaceOutput::Follow),
-                    TiledEntry::Group(Some(index), group),
-                    FloatingMigration::Translate,
-                )
+            let entry = if self.view(id).and_then(|view| view.group).is_some() {
+                TiledEntry::Group(Some(index), group)
             } else {
-                self.move_view_between_workspaces_at(
-                    id,
-                    workspace,
-                    output.map(crate::desktop::workspace::WorkspaceOutput::Follow),
-                    TiledEntry::GroupRestored(index, group),
-                    FloatingMigration::Translate,
-                )
+                TiledEntry::GroupRestored(index, group)
             };
-            if !moved {
+            if !self.move_view_between_workspaces_at(
+                id,
+                workspace,
+                output.map(crate::desktop::workspace::WorkspaceOutput::Follow),
+                entry,
+                floating_migration,
+            ) {
                 tracing::debug!(
                     ?id,
                     member = ?target.member,

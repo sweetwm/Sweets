@@ -132,7 +132,7 @@ impl DesktopState {
         }
         let was_floating = self.is_floating(grab.view_id);
         let drop = self.resolve_tiled_drop(grab, point, tab);
-        if was_floating {
+        let floating_migration = if was_floating {
             let view = self.views.iter_mut().find(|view| view.id == grab.view_id)?;
             view.floating_geometry = view.target;
             view.mode = crate::desktop::ViewMode::Tiled;
@@ -140,9 +140,14 @@ impl DesktopState {
             let workspace = self.workspace_mut(grab.workspace)?;
             workspace.floating_stack.retain(|id| *id != grab.view_id);
             workspace.tiled_order.push(grab.view_id);
-        } else if !self.clear_tiled_move_visual(grab.view_id) {
-            return None;
-        }
+            // pointer motion already placed the floating rectangle on the destination
+            FloatingMigration::Preserve
+        } else {
+            if !self.clear_tiled_move_visual(grab.view_id) {
+                return None;
+            }
+            FloatingMigration::Translate
+        };
         self.clear_move_overlay(grab.view_id);
         let finish = |workspace_changed| TiledMoveFinish {
             workspace_changed,
@@ -150,7 +155,7 @@ impl DesktopState {
         };
         match drop {
             Some(TiledDrop::Join { target }) => {
-                let changed = self.join_dropped_group(grab, target);
+                let changed = self.join_dropped_group(grab, target, floating_migration);
                 return Some(finish(changed));
             }
             Some(TiledDrop::Enter {
@@ -175,7 +180,7 @@ impl DesktopState {
                     workspace.into(),
                     Some(crate::desktop::workspace::WorkspaceOutput::Follow(output)),
                     self.carry_group_entry(grab.view_id, entry),
-                    FloatingMigration::Translate,
+                    floating_migration,
                 );
                 if changed {
                     self.reveal_view(grab.view_id);
