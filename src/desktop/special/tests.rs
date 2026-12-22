@@ -144,6 +144,28 @@ fn a_tab_run_cycles_as_one_family_without_empty_slots_or_membership_changes() {
 }
 
 #[test]
+fn solo_shows_descendants_at_the_parent_depth_limit() {
+    let mut desktop = desktop();
+    let name = SpecialName::default();
+    assert!(desktop.toggle_special_workspace(&name));
+    let mut leaf = desktop.create_view(true).expect("root");
+    assert!(desktop.map_view(leaf));
+    for _ in 0..16 {
+        let child = desktop.create_view(true).expect("descendant");
+        assert!(desktop.set_view_parent(child, Some(leaf)));
+        assert!(desktop.map_view(child));
+        leaf = child;
+    }
+    let overflow = desktop.create_view(true).expect("separate root");
+    assert!(!desktop.set_view_parent(overflow, Some(leaf)));
+    assert!(desktop.map_view(overflow));
+
+    assert!(desktop.select_special_workspace(&name, SpecialViewAction::Next));
+    assert!(desktop.is_visible(leaf));
+    assert!(!desktop.is_visible(overflow));
+}
+
+#[test]
 fn parent_validation_blocks_cycles_and_solo_keeps_an_unmapped_parent_child_hidden() {
     let mut desktop = desktop();
     let name = SpecialName::default();
