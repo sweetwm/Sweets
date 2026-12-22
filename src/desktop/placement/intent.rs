@@ -46,6 +46,10 @@ impl DesktopState {
         {
             return None;
         }
+        if view.workspace.is_scratchpad() {
+            tracing::debug!(?id, "release a scratchpad before tiling it");
+            return None;
+        }
         Some(TiledMove {
             view_id: id,
             workspace: view.workspace,
