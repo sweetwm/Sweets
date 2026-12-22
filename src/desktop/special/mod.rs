@@ -239,21 +239,21 @@ impl DesktopState {
     }
 
     pub(crate) fn toggle_special_workspace(&mut self, name: &SpecialName) -> bool {
-        let Some(id) = self.ensure_special(name) else {
-            return false;
-        };
-        if self.visible_special.map(|visible| visible.id) == Some(id) {
+        if self.special_workspace_named_visible(name) {
             self.hide_special_workspace();
-            // hiding is where an ad-hoc name reached over IPC stops being
-            // reachable, so an emptied one the configuration never named goes
-            // with it rather than holding a slot for the rest of the session
-            self.prune_special_workspaces();
             return true;
         }
         let Some(output) = self.host_output() else {
+            tracing::debug!(%name, "special workspace reveal refused: no output");
             return false;
         };
-        self.show_special_workspace_on(id, output)
+        let Some(bounds) = self.special_reveal_bounds(output) else {
+            return false;
+        };
+        let Some(id) = self.ensure_special(name) else {
+            return false;
+        };
+        self.show_special_workspace(id, output, bounds)
     }
 
     /// shows the special workspace a view already belongs to
@@ -308,19 +308,34 @@ impl DesktopState {
             .or_else(|| self.outputs.first().map(|output| output.id))
     }
 
-    pub(super) fn show_special_workspace_on(&mut self, id: SpecialId, output: OutputId) -> bool {
+    fn special_reveal_bounds(&self, output: OutputId) -> Option<LayoutRect> {
         if self.overview_open() {
             tracing::debug!("special workspace reveal refused while overview is open");
-            return false;
+            return None;
         }
-        let Some(bounds) = self
-            .outputs
-            .iter()
-            .find(|candidate| candidate.id == output)
-            .map(|output| output.bounds_for_workspace(WorkspaceRef::Special(id)))
-        else {
+        let Some(output) = self.outputs.iter().find(|candidate| candidate.id == output) else {
+            tracing::debug!(
+                ?output,
+                "special workspace reveal refused: output unavailable"
+            );
+            return None;
+        };
+        Some(output.bounds)
+    }
+
+    pub(super) fn show_special_workspace_on(&mut self, id: SpecialId, output: OutputId) -> bool {
+        let Some(bounds) = self.special_reveal_bounds(output) else {
             return false;
         };
+        self.show_special_workspace(id, output, bounds)
+    }
+
+    fn show_special_workspace(
+        &mut self,
+        id: SpecialId,
+        output: OutputId,
+        bounds: LayoutRect,
+    ) -> bool {
         if self.visible_special.map(|visible| visible.id) == Some(id)
             && self.special_output() == Some(output)
         {
@@ -374,6 +389,7 @@ impl DesktopState {
         }
         if let Some(displaced) = displaced {
             self.retile_workspace(WorkspaceRef::Special(displaced));
+            self.prune_special_workspaces();
         }
         self.retile_workspace(workspace);
         self.repair_workspace_focus(workspace);
@@ -386,6 +402,7 @@ impl DesktopState {
         if let Some(workspace) = self.selected_workspace_id() {
             self.repair_workspace_focus(workspace);
         }
+        self.prune_special_workspaces();
     }
 
     /// hides the shown special workspace once its final view leaves, and drops
@@ -397,8 +414,9 @@ impl DesktopState {
                 .is_none_or(Self::record_is_empty)
         {
             self.hide_special_workspace();
+        } else {
+            self.prune_special_workspaces();
         }
-        self.prune_special_workspaces();
     }
 
     pub(super) fn repair_special_output(&mut self) {

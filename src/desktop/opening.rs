@@ -952,11 +952,12 @@ mod tests {
             &identity,
         );
         let mut desktop = desktop();
-        for index in 0..sweets_config::MAX_SPECIAL_WORKSPACES {
-            let name =
-                sweets_config::SpecialName::parse(&format!("name{index}")).expect("valid name");
-            assert!(desktop.toggle_special_workspace(&name));
-        }
+        let configured = (0..sweets_config::MAX_SPECIAL_WORKSPACES)
+            .map(|index| {
+                sweets_config::SpecialName::parse(&format!("name{index}")).expect("valid name")
+            })
+            .collect::<Vec<_>>();
+        desktop.replace_special_names(&configured);
         let id = desktop.create_view(false).expect("view");
         let report = desktop.apply_opening_policy(id, &policy, true, None);
         assert!(report.special_unavailable);
