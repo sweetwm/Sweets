@@ -337,6 +337,22 @@ fn named(name: &str) -> SpecialName {
 }
 
 #[test]
+fn refused_special_reveal_does_not_create_workspace() {
+    let name = named("notes");
+    let mut without_output = DesktopState::default();
+    assert!(!without_output.toggle_special_workspace(&name));
+    assert!(without_output.special_workspaces().is_empty());
+
+    let mut desktop = desktop();
+    assert!(desktop.set_overview_open(true));
+    assert!(!desktop.toggle_special_workspace(&name));
+    assert!(desktop.special_workspaces().is_empty());
+    assert!(desktop.set_overview_open(false));
+    assert!(desktop.toggle_special_workspace(&name));
+    assert!(desktop.special_workspace_named_visible(&name));
+}
+
+#[test]
 fn two_named_special_workspaces_hold_separate_windows_and_show_one_at_a_time() {
     let mut desktop = desktop();
     let base = desktop.create_view(false).expect("base view");
