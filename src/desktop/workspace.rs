@@ -137,8 +137,8 @@ impl DesktopState {
         if self.special_workspace_active() && !self.hide_special_on_workspace_change {
             return None;
         }
-        let current = self.selected_output_record()?.workspace?;
-        self.relative_workspace_from(current, direction, wrap, skip_empty)
+        let output = self.selected_output_record()?;
+        self.relative_workspace_from(output, direction, wrap, skip_empty)
     }
 
     /// numbered neighbour of the workspace shown on one named output
@@ -149,17 +149,21 @@ impl DesktopState {
         wrap: bool,
         skip_empty: bool,
     ) -> Option<WorkspaceId> {
-        let current = self.workspace_on_output(output_name)?;
-        self.relative_workspace_from(current, direction, wrap, skip_empty)
+        let output = self
+            .outputs
+            .iter()
+            .find(|output| output.name == output_name)?;
+        self.relative_workspace_from(output, direction, wrap, skip_empty)
     }
 
     fn relative_workspace_from(
         &self,
-        current: WorkspaceId,
+        output: &super::OutputRecord,
         direction: CycleDirection,
         wrap: bool,
         skip_empty: bool,
     ) -> Option<WorkspaceId> {
+        let current = output.workspace?;
         let mut number = current.number();
         for _ in 0..self.workspace_count {
             number = match direction {
@@ -169,11 +173,15 @@ impl DesktopState {
                 CycleDirection::Previous if wrap => self.workspace_count,
                 CycleDirection::Next | CycleDirection::Previous => return None,
             };
-            let candidate = WorkspaceId {
-                number,
-                output: current.output(),
+            if number == current.number() {
+                return Some(current);
+            }
+            let Some(candidate) =
+                self.resolve_workspace_request(WorkspaceId::from_number(number)?, Some(output.id))
+            else {
+                continue;
             };
-            if !skip_empty || candidate == current || self.workspace_is_occupied(candidate) {
+            if !skip_empty || self.workspace_is_occupied(candidate) {
                 return Some(candidate);
             }
         }
@@ -1075,6 +1083,36 @@ mod tests {
             .expect("next workspace");
         assert_eq!(next.number(), 2);
         assert_eq!(next.output(), current.output());
+    }
+
+    #[test]
+    fn relative_workspace_checks_occupancy_on_the_pinned_output() {
+        let mut desktop = per_monitor_desktop();
+        let config = sweets_config::load_source(
+            std::path::Path::new("relative-pin.lua"),
+            br#"sweets.workspace(2, { monitor = "right" })"#,
+        )
+        .expect("workspace pin");
+        desktop.replace_workspace_rules(config.workspace_rules());
+        assert!(desktop.switch_workspace(workspace(2)));
+        let target = desktop
+            .selected_numbered_workspace_id()
+            .expect("pinned workspace");
+        let view = desktop
+            .create_view(false)
+            .expect("pinned workspace occupant");
+        assert!(desktop.map_view(view));
+        assert!(desktop.select_output_named("left"));
+
+        assert_eq!(
+            desktop.relative_workspace(CycleDirection::Next, false, true),
+            Some(target)
+        );
+        assert_eq!(
+            desktop.relative_workspace_on("left", CycleDirection::Next, false, true),
+            Some(target)
+        );
+        assert!(desktop.preview_workspace_on("left", target).is_none());
     }
 
     #[test]
