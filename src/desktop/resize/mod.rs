@@ -2,7 +2,7 @@ use super::{
     DesktopState, ResizeEdge, ViewId, ViewLifecycle, ViewMode, ViewPresentation, WorkspaceRef,
     scrolling::StripResize,
 };
-use crate::layout::{self, MasterPosition, MasterRatio};
+use crate::layout::{self, LayoutRect, MasterPosition, MasterRatio};
 
 mod columns;
 mod dwindle;
@@ -246,8 +246,12 @@ impl DesktopState {
                 })
                 .unwrap_or(1)
         } else {
-            self.target(tiled[0])
-                .zip(tiled.get(masters).and_then(|stack| self.target(*stack)))
+            self.resize_slot(tiled[0])
+                .zip(
+                    tiled
+                        .get(masters)
+                        .and_then(|stack| self.resize_slot(*stack)),
+                )
                 .map(|(master, stack)| {
                     split_axis
                         .extent(master)
@@ -429,6 +433,12 @@ impl DesktopState {
         true
     }
 
+    // Measure the slot that the layout weighted, including any fitted tab reservation.
+    fn resize_slot(&self, id: ViewId) -> Option<LayoutRect> {
+        let view = self.view(id)?;
+        Some(view.tab_reservation.slot_around(view.target?))
+    }
+
     /// a boundary inside the run holding `position`: the master area or the stack
     fn stack_resize(
         &self,
@@ -461,7 +471,7 @@ impl DesktopState {
             .max(1);
         let span = run
             .iter()
-            .filter_map(|id| self.target(*id))
+            .filter_map(|id| self.resize_slot(*id))
             .fold(0_i32, |total, target| {
                 total.saturating_add(axis.extent(target))
             })
@@ -513,7 +523,7 @@ impl DesktopState {
             .max(1);
         let span = column
             .iter()
-            .filter_map(|view| self.target(view.id))
+            .filter_map(|view| self.resize_slot(view.id))
             .fold(0_i32, |total, target| {
                 total.saturating_add(axis.extent(target))
             })

@@ -55,7 +55,7 @@ impl DesktopState {
             .max(1);
         let span = row
             .iter()
-            .filter_map(|id| self.target(*id))
+            .filter_map(|id| self.resize_slot(*id))
             .fold(0_i32, |total, target| total.saturating_add(target.size.0))
             .max(1);
         Some(StackResize {
@@ -94,7 +94,7 @@ impl DesktopState {
             .max(1);
         let span = (0..rows)
             .filter_map(|index| tiled.get(index.saturating_mul(columns)))
-            .filter_map(|id| self.target(*id))
+            .filter_map(|id| self.resize_slot(*id))
             .fold(0_i32, |total, target| total.saturating_add(target.size.1))
             .max(1);
         Some(GridRowResize {

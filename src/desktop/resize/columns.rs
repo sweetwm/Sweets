@@ -40,7 +40,7 @@ impl DesktopState {
             .max(1);
         let span = tiled
             .iter()
-            .filter_map(|id| self.target(*id))
+            .filter_map(|id| self.resize_slot(*id))
             .fold(0_i32, |total, target| {
                 total.saturating_add(axis.extent(target))
             })
