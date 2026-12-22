@@ -1,6 +1,4 @@
-use crate::desktop::{
-    DesktopState, ViewId, ViewMode, ViewPresentation, WorkspaceId, WorkspaceRef, floating,
-};
+use crate::desktop::{DesktopState, ViewId, ViewPresentation, WorkspaceId, WorkspaceRef};
 
 impl DesktopState {
     pub(super) fn replace_per_monitor_workspace_count(&mut self, count: u8) -> bool {
@@ -238,33 +236,28 @@ impl DesktopState {
     ) {
         let target_bounds = self
             .workspace(target.into())
-            .and_then(|workspace| workspace.last_bounds);
+            .and_then(|workspace| {
+                workspace.last_bounds.or_else(|| {
+                    self.outputs
+                        .iter()
+                        .find(|output| Some(output.id) == workspace.home_output)
+                        .map(|output| output.work_area)
+                })
+            })
+            .or(source_bounds);
+        // A hidden destination with no recorded area still needs one shared frame.
+        if let Some(workspace) = self.workspace_mut(target.into()) {
+            workspace.last_bounds = target_bounds;
+        }
         for view in self
             .views
             .iter_mut()
             .filter(|view| migrated.contains(&view.id))
         {
             view.presentation = ViewPresentation::Normal;
-            if view.mode != ViewMode::Floating {
-                continue;
+            if let (Some(from), Some(to)) = (source_bounds, target_bounds) {
+                view.relocate_floating_geometry(from, to);
             }
-            let (Some(source_bounds), Some(target_bounds), Some(geometry)) =
-                (source_bounds, target_bounds, view.floating_geometry)
-            else {
-                continue;
-            };
-            let translated = crate::layout::LayoutRect::new(
-                (
-                    target_bounds.location.0.saturating_add(
-                        geometry.location.0.saturating_sub(source_bounds.location.0),
-                    ),
-                    target_bounds.location.1.saturating_add(
-                        geometry.location.1.saturating_sub(source_bounds.location.1),
-                    ),
-                ),
-                geometry.size,
-            );
-            view.floating_geometry = Some(floating::clamp_recoverable(translated, target_bounds));
         }
     }
 
