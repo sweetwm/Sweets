@@ -113,11 +113,7 @@ impl DesktopState {
             return;
         };
         let hidden = self.scratchpads[index].host.is_none();
-        let target = self.scratchpads[index]
-            .last_host
-            .filter(|workspace| self.workspace((*workspace).into()).is_some())
-            .or_else(|| self.selected_numbered_workspace_id())
-            .unwrap_or(crate::desktop::DEFAULT_WORKSPACE);
+        let target = self.scratchpad_release_workspace(self.scratchpads[index].last_host);
         let members = self
             .views
             .iter()
