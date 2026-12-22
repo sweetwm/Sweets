@@ -116,7 +116,7 @@ impl State {
         if targets.is_empty() {
             return Ok(NativeRenderStatus::default());
         }
-        self.prepare_frame_round(now, &targets, &ready_outputs);
+        self.prepare_frame_round(now, &targets, &ready_outputs, only_output.is_none());
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let mode = self.display_mode();

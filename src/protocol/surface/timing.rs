@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{cell::Cell, time::Duration};
 
 use smithay::{
     desktop::utils::surface_primary_scanout_output,
@@ -31,7 +31,16 @@ impl State {
             .retain(|known| known.upgrade().is_ok_and(|candidate| candidate != *surface));
     }
 
-    pub(crate) fn prepare_output_timing(&mut self, output: &Output, target: Duration) {
+    /// `every_output` is a round whose scene, built after this release, draws every output now
+    /// or at its next refresh. The redraw a released commit asks for is then already met, and
+    /// keeping it would flip a redundant frame into the next refresh that commit could use
+    pub(crate) fn prepare_output_timing(
+        &mut self,
+        output: &Output,
+        target: Duration,
+        every_output: bool,
+    ) {
+        let requested = self.redraw_requested;
         let output_name = output.name();
         let result = self.signal_commit_timers(
             |surface, states| {
@@ -41,40 +50,49 @@ impl State {
         );
         self.record_output_commit_timers(output, result.barriers);
         self.notify_timing_clients(result.clients);
+        if every_output {
+            self.redraw_requested = requested;
+        }
     }
 
-    pub(crate) fn next_commit_timing_deadline(&self) -> Option<Duration> {
+    pub(crate) fn next_commit_timing_wake(&self) -> Option<Duration> {
         self.live_timing_surfaces()
             .into_iter()
             .filter_map(|surface| {
                 with_states(&surface, |states| {
-                    let state = states.data_map.get::<CommitTimerBarrierStateUserData>()?;
-                    let state = lock_commit_timers(state);
-                    state.next_deadline().map(|deadline| {
-                        let deadline: Time<Monotonic> = deadline.into();
-                        deadline.into()
-                    })
+                    let deadline = next_commit_deadline(states)?;
+                    let attempted = states
+                        .data_map
+                        .get::<EarlyRender>()
+                        .is_some_and(|early| early.0.get() == Some(deadline));
+                    Some(commit_timing_wake(
+                        deadline,
+                        self.commit_timing_lead(&surface, states),
+                        attempted,
+                    ))
                 })
             })
             .min()
     }
 
-    pub(crate) fn commit_timing_wakeup(&self, deadline: Duration, now: Duration) -> Duration {
-        let lead = self
-            .outputs
-            .iter()
-            .map(|registered| registered.frame.refresh_interval())
-            .max()
-            .unwrap_or_else(|| Duration::from_micros(16_667));
-        let early = deadline.saturating_sub(lead);
-        if now < early {
-            early.saturating_sub(now)
-        } else {
-            deadline.saturating_sub(now)
-        }
-    }
-
     pub(crate) fn handle_commit_timing_wakeup(&mut self, now: Duration) {
+        // the render this wake requests is each lead-reached deadline's one early attempt
+        for surface in self.live_timing_surfaces() {
+            with_states(&surface, |states| {
+                let Some(deadline) = next_commit_deadline(states) else {
+                    return;
+                };
+                if self
+                    .commit_timing_lead(&surface, states)
+                    .is_some_and(|lead| deadline.saturating_sub(lead) <= now)
+                {
+                    states.data_map.insert_if_missing(EarlyRender::default);
+                    if let Some(early) = states.data_map.get::<EarlyRender>() {
+                        early.0.set(Some(deadline));
+                    }
+                }
+            });
+        }
         let result = self.signal_commit_timers(|_, _| true, Time::<Monotonic>::from(now));
         self.notify_timing_clients(result.clients);
         self.release_unpresented_timing(now);
@@ -146,6 +164,24 @@ impl State {
         self.shell
             .resize_transaction_paces_surface_on_output(surface, output_name)
             || surface_primary_scanout_output(surface, states).as_ref() == Some(output)
+    }
+
+    /// the refresh interval of the active output whose render releases this surface's timers
+    /// None when no render would, which leaves release to the deadline itself
+    fn commit_timing_lead(&self, surface: &WlSurface, states: &SurfaceData) -> Option<Duration> {
+        self.outputs
+            .iter()
+            .filter(|registered| {
+                registered.frame.is_active()
+                    && self.timing_surface_matches_output(
+                        surface,
+                        states,
+                        &registered.output,
+                        &registered.output.name(),
+                    )
+            })
+            .map(|registered| registered.frame.refresh_interval())
+            .min()
     }
 
     fn signal_commit_timers(
@@ -224,6 +260,26 @@ impl State {
     }
 }
 
+/// deadline whose early render this surface has already had
+#[derive(Default)]
+struct EarlyRender(Cell<Option<Duration>>);
+
+fn next_commit_deadline(states: &SurfaceData) -> Option<Duration> {
+    let state = states.data_map.get::<CommitTimerBarrierStateUserData>()?;
+    let deadline: Time<Monotonic> = lock_commit_timers(state).next_deadline()?.into();
+    Some(deadline.into())
+}
+
+/// One refresh of the releasing output before the deadline, so that render's predicted target
+/// covers it. A deadline already inside the lead wakes at once, and after that one attempt the
+/// deadline itself is the fallback, so a timestamp the grid does not cover cannot spin the timer
+fn commit_timing_wake(deadline: Duration, lead: Option<Duration>, attempted: bool) -> Duration {
+    match lead {
+        Some(lead) if !attempted => deadline.saturating_sub(lead),
+        _ => deadline,
+    }
+}
+
 fn has_pending_timing(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
         states
@@ -268,4 +324,32 @@ fn deduplicate_clients(clients: Vec<Client>) -> Vec<Client> {
         }
     }
     unique
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::commit_timing_wake;
+
+    #[test]
+    fn a_deadline_inside_the_lead_renders_at_once_and_then_waits_for_the_deadline() {
+        let refresh = Duration::from_nanos(6_944_540);
+        let now = Duration::from_secs(10);
+        let next_refresh = now + refresh / 2;
+        assert_eq!(
+            commit_timing_wake(next_refresh, Some(refresh), false).saturating_sub(now),
+            Duration::ZERO
+        );
+        assert_eq!(
+            commit_timing_wake(next_refresh, Some(refresh), true),
+            next_refresh
+        );
+        // the lead is the releasing output's own refresh, whatever other outputs run at
+        assert_eq!(
+            commit_timing_wake(now + refresh * 2, Some(refresh), false),
+            now + refresh
+        );
+        assert_eq!(commit_timing_wake(next_refresh, None, false), next_refresh);
+    }
 }

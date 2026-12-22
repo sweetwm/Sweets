@@ -58,6 +58,7 @@ impl State {
         now: Duration,
         output_targets: &[(Output, Duration, Duration)],
         ready_outputs: &[String],
+        every_output: bool,
     ) {
         self.refresh_geometry_motion_pacing();
         self.advance_drag_scroll(now, ready_outputs);
@@ -68,7 +69,7 @@ impl State {
         self.prepare_border_frame(now);
         for (output, target, commit_target) in output_targets {
             let name = output.name();
-            self.prepare_output_timing(output, *commit_target);
+            self.prepare_output_timing(output, *commit_target, every_output);
             if !ready_outputs.contains(&name) {
                 continue;
             }
