@@ -48,6 +48,11 @@ impl DesktopState {
     }
 
     fn grid_contains(&self, output: OutputId, workspace: WorkspaceId) -> bool {
+        if !self.workspace_enabled(workspace)
+            || !self.workspace_pin_allows_output(workspace, output)
+        {
+            return false;
+        }
         match self.numbered_workspace_owner(workspace) {
             Some(owner) => owner == output,
             None => !self.workspace_is_occupied(workspace) || self.selected_output == Some(output),
@@ -60,14 +65,15 @@ impl DesktopState {
         selected: Option<WorkspaceId>,
     ) -> Option<WorkspaceId> {
         selected
-            .filter(|workspace| !self.workspace_is_occupied(*workspace))
+            .filter(|workspace| {
+                self.grid_contains(output, *workspace) && !self.workspace_is_occupied(*workspace)
+            })
             .or_else(|| {
                 self.workspaces
                     .iter()
                     .filter_map(|record| record.id.numbered())
                     .filter(|workspace| {
-                        self.workspace_enabled(*workspace)
-                            && self.grid_contains(output, *workspace)
+                        self.grid_contains(output, *workspace)
                             && !self.workspace_is_occupied(*workspace)
                     })
                     .min_by_key(|workspace| workspace.number())
@@ -108,7 +114,7 @@ impl DesktopState {
             .iter()
             .filter_map(|record| {
                 let workspace = record.id.numbered()?;
-                if !self.workspace_enabled(workspace) || !self.grid_contains(output.id, workspace) {
+                if !self.grid_contains(output.id, workspace) {
                     return None;
                 }
                 if output.workspace != Some(workspace)

@@ -209,15 +209,10 @@ impl DesktopState {
                 || self
                     .output_id_for_workspace(candidate.into())
                     .is_some_and(|output| output != selected.id)
+                || !self.workspace_pin_allows_output(candidate, selected.id)
             {
                 return None;
             }
-            let pinned_elsewhere = self.workspace_pins.iter().any(|pin| {
-                pin.workspace.number() == number
-                    && self
-                        .resolve_workspace_pin(pin, &self.outputs)
-                        .is_some_and(|output| output != selected.id)
-            });
             let other_home = self.workspace_retains_home(candidate)
                 && self
                     .workspace(candidate.into())
@@ -225,7 +220,7 @@ impl DesktopState {
                     .is_some_and(|home| {
                         home != selected.id && self.outputs.iter().any(|output| output.id == home)
                     });
-            (!pinned_elsewhere && !other_home).then_some(candidate)
+            (!other_home).then_some(candidate)
         })
     }
 

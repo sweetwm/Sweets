@@ -33,6 +33,14 @@ impl DesktopState {
         location: (f64, f64),
     ) -> Option<MovePoint> {
         let output = self.outputs.iter().find(|record| record.name == output)?.id;
+        if !self.workspace_pin_allows_output(workspace, output) {
+            tracing::debug!(
+                ?workspace,
+                ?output,
+                "projected move refused by workspace monitor pin"
+            );
+            return None;
+        }
         self.workspace_enabled(workspace).then_some(MovePoint {
             location,
             destination: Some((output, workspace)),

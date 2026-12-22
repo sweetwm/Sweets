@@ -346,6 +346,72 @@ fn one_empty_tile_respects_output_ownership_and_selected_empty_priority() {
 }
 
 #[test]
+fn connected_pin_excludes_peer_tiles_and_projected_drops() {
+    let config = sweets_config::load_source(
+        std::path::Path::new("overview.lua"),
+        br#"
+            sweets.overview({ empty = "one" })
+            sweets.workspace(2, { monitor = "left" })
+        "#,
+    )
+    .expect("valid config");
+    let mut desktop = DesktopState::default();
+    desktop.sync_outputs(vec![
+        OutputDescriptor::test("left", LayoutRect::new((0, 0), (1280, 720))),
+        OutputDescriptor::test("right", LayoutRect::new((1280, 0), (1280, 720))),
+    ]);
+    desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor);
+    desktop.select_output_named("right");
+    desktop.switch_workspace(super::super::WorkspaceId::from_number(1).expect("workspace 1"));
+    let view = desktop.create_view(false).expect("right output");
+    assert!(desktop.map_view(view));
+    let tiles = |desktop: &DesktopState| desktop.overview_tiles("right", 1.5, config.overview());
+    let peer = desktop
+        .workspace_identity(2, Some("right"))
+        .expect("right output")
+        .expect("right workspace 2");
+    assert_eq!(peer.number(), 2);
+    let numbers = |desktop: &DesktopState| {
+        tiles(desktop)
+            .iter()
+            .map(|tile| tile.workspace.number())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(numbers(&desktop), [1, 2]);
+
+    desktop.replace_workspace_rules(config.workspace_rules());
+    assert_eq!(numbers(&desktop), [1, 3]);
+    assert!(
+        desktop
+            .projected_move_point("right", peer, (1920.0, 360.0))
+            .is_none()
+    );
+    let owner = desktop
+        .workspace_identity(2, Some("left"))
+        .expect("left output")
+        .expect("left workspace 2");
+    assert!(
+        desktop
+            .overview_tiles("left", 1.0, config.overview())
+            .iter()
+            .any(|tile| tile.workspace == owner)
+    );
+    assert!(
+        desktop
+            .projected_move_point("left", owner, (640.0, 360.0))
+            .is_some()
+    );
+
+    desktop.replace_workspace_rules(&[]);
+    assert_eq!(numbers(&desktop), [1, 2]);
+    assert!(
+        desktop
+            .projected_move_point("right", peer, (1920.0, 360.0))
+            .is_some()
+    );
+}
+
+#[test]
 fn one_empty_tile_reuses_vacancies_without_exceeding_the_workspace_count() {
     let config = sweets_config::load_source(
         std::path::Path::new("overview.lua"),
