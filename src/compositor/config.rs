@@ -403,44 +403,30 @@ impl State {
             self.backend
                 .validate_monitor_rules(candidate.monitor_rules())?;
         }
-        self.apply_keyboard_config(
-            candidate.keyboard(),
-            keymap_changed,
-            repeat_changed,
-            numlock_changed,
-        )?;
+        let keymap = keymap_changed
+            .then(|| crate::config::keymap::prepare_reload(candidate.keyboard()))
+            .transpose()?;
 
         let output_positions_changed = if monitor_rules_changed {
             self.capture_output_presentation();
             let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
             self.sync_retired_gamma_controls();
-            match result {
-                Ok(changed) => {
-                    // inert once a selection exists, so this only matters when a
-                    // reload lands before the first output is chosen
-                    let startup = self.backend.startup_focus_output(candidate.monitor_rules());
-                    self.replace_startup_focus_output(startup);
-                    changed
-                }
-                Err(error) => {
-                    if let Err(rollback) = self.apply_keyboard_config(
-                        previous.keyboard(),
-                        keymap_changed,
-                        repeat_changed,
-                        numlock_changed,
-                    ) {
-                        warn!(
-                            %rollback,
-                            "failed to restore keyboard configuration after output rejection"
-                        );
-                    }
-                    return Err(error.into());
-                }
-            }
+            let changed = result?;
+            // inert once a selection exists, so this only matters when a
+            // reload lands before the first output is chosen
+            let startup = self.backend.startup_focus_output(candidate.monitor_rules());
+            self.replace_startup_focus_output(startup);
+            changed
         } else {
             false
         };
 
+        self.apply_keyboard_config(
+            candidate.keyboard(),
+            keymap,
+            repeat_changed,
+            numlock_changed,
+        );
         if tabs.scroll_to_switch() != previous_tabs.scroll_to_switch() {
             self.input_state().forget_tab_scroll();
         }

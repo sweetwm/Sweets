@@ -1,6 +1,6 @@
 use smithay::backend::input::InputTime;
 
-use smithay::input::keyboard::Error as KeyboardError;
+use smithay::input::keyboard::KeymapFile;
 
 use super::{State, pointer_extensions::PointerSuspension};
 
@@ -108,22 +108,24 @@ impl State {
     pub(crate) fn apply_keyboard_config(
         &mut self,
         config: &sweets_config::KeyboardConfig,
-        keymap_changed: bool,
+        keymap: Option<KeymapFile>,
         repeat_changed: bool,
         numlock_changed: bool,
-    ) -> Result<(), KeyboardError> {
+    ) {
         let keyboard = self.keyboard.clone();
         let previous_modifiers = keyboard.modifier_state();
-        if keymap_changed {
+        let keymap_changed = keymap.is_some();
+        if let Some(keymap) = keymap {
             self.input.cancel_tap_candidate();
             self.input.cancel_binding_hold();
             self.input
                 .cancel_binding_repeat(crate::input::BindingRepeatCancel::KeymapChanged);
-            let physical_keymap = self.virtual_keyboard.prepare_physical_keymap(config)?;
             self.restore_physical_keyboard_after_virtual("physical-keymap-replaced");
-            keyboard.set_xkb_config(self, crate::config::keymap::names(config))?;
-            self.virtual_keyboard
-                .commit_physical_keymap(physical_keymap);
+            // Preparation already checked that XKB can parse this self-contained map.
+            keyboard
+                .set_keymap_from_keymap_file(self, keymap.clone())
+                .expect("prepared keymap round-trips through XKB");
+            self.virtual_keyboard.commit_physical_keymap(keymap);
         }
         if keymap_changed || numlock_changed {
             let mut modifiers = previous_modifiers;
@@ -137,7 +139,6 @@ impl State {
             keyboard.change_repeat_info(config.repeat_rate(), config.repeat_delay());
             self.input.replace_key_repeat(config);
         }
-        Ok(())
     }
 
     pub(crate) fn keyboard_led_state(&self) -> smithay::input::keyboard::LedState {

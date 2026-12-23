@@ -1,4 +1,4 @@
-use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
+use smithay::input::keyboard::{Error as KeyboardError, KeymapFile, XkbConfig};
 use sweets_config::{ConfigError, ConfigLoad, KeyboardConfig};
 use xkbcommon::xkb;
 
@@ -13,7 +13,20 @@ pub(crate) fn validate(load: &ConfigLoad) -> Result<(), ConfigError> {
         })
 }
 
-pub(crate) fn compile(config: &KeyboardConfig) -> Result<xkb::Keymap, KeyboardError> {
+pub(crate) fn prepare_reload(config: &KeyboardConfig) -> Result<KeymapFile, KeyboardError> {
+    let keymap = compile(config)?;
+    let format = xkb::KEYMAP_FORMAT_TEXT_V1;
+    xkb::Keymap::new_from_string(
+        &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
+        keymap.get_as_string(format),
+        format,
+        xkb::KEYMAP_COMPILE_NO_FLAGS,
+    )
+    .ok_or(KeyboardError::BadKeymap)?;
+    Ok(KeymapFile::new(&keymap))
+}
+
+fn compile(config: &KeyboardConfig) -> Result<xkb::Keymap, KeyboardError> {
     let names = names(config);
     xkb::Keymap::new_from_names(
         &xkb::Context::new(xkb::CONTEXT_NO_FLAGS),
