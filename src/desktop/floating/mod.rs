@@ -214,6 +214,10 @@ impl DesktopState {
     /// moves the focused floating window one configured step in `direction`
     pub(crate) fn move_focused_floating(&mut self, direction: Direction) -> bool {
         let Some((index, target, bounds)) = self.focused_floating_target() else {
+            tracing::debug!(
+                ?direction,
+                "floating step move refused an ineligible window"
+            );
             return false;
         };
         let step = i32::from(self.floating_step);
@@ -240,6 +244,11 @@ impl DesktopState {
         direction: ResizeDirection,
     ) -> bool {
         let Some((index, target, bounds)) = self.focused_floating_target() else {
+            tracing::debug!(
+                ?axis,
+                ?direction,
+                "floating resize refused an ineligible window"
+            );
             return false;
         };
         let id = self.views[index].id;
