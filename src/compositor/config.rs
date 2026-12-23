@@ -260,9 +260,6 @@ impl State {
             return Err(ConfigApplyError::ScratchpadCapacity);
         }
         let previous = self.active_config.current().clone();
-        if candidate.tabs().scroll_to_switch() != previous.tabs().scroll_to_switch() {
-            self.input_state().forget_tab_scroll();
-        }
         let runtime_output_override = self.backend.has_runtime_monitor_override();
         let artwork_changed = artwork != self.active_config.artwork();
         if candidate == &previous && !runtime_output_override && !artwork_changed {
@@ -345,9 +342,6 @@ impl State {
         let bindings_overlay_changed = candidate.bindings_overlay() != previous.bindings_overlay();
         let recent_windows_changed =
             candidate.recent_windows() != previous.recent_windows() || icon_theme_changed;
-        if icon_theme_changed {
-            self.replace_icon_theme(candidate.general().icon_theme());
-        }
         let special_changed = candidate.special() != previous.special();
         let scratchpads_changed = candidate.scratchpads() != previous.scratchpads();
         let cursor_changed = candidate.cursor() != previous.cursor();
@@ -446,6 +440,13 @@ impl State {
         } else {
             false
         };
+
+        if tabs.scroll_to_switch() != previous_tabs.scroll_to_switch() {
+            self.input_state().forget_tab_scroll();
+        }
+        if icon_theme_changed {
+            self.replace_icon_theme(candidate.general().icon_theme());
+        }
         // every accepted reload drops a toggle_input override, whether or not
         // the input configuration itself changed, so this runs before the
         // replacement rather than behind its flag
