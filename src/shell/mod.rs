@@ -1287,6 +1287,11 @@ impl ShellState {
         direction: ResizeDirection,
     ) -> bool {
         if self.tiled_resize.is_some() || self.floating_resize.is_some() {
+            debug!(
+                ?axis,
+                ?direction,
+                "floating resize refused an active resize"
+            );
             return false;
         }
         self.capture_resize_presentation();
