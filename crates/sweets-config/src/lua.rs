@@ -125,7 +125,7 @@ impl Candidate {
     }
 
     pub(crate) fn mark_layout_style_seen(&mut self, layout: crate::LayoutKind) -> mlua::Result<()> {
-        let seen = &mut self.layout_style_seen[crate::layout_style::layout_index(layout)];
+        let seen = &mut self.layout_style_seen[layout.style_index()];
         if *seen {
             return Err(schema_error(format!(
                 "sweets.layout_style may configure `{}` only once",
