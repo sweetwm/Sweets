@@ -174,16 +174,7 @@ impl DesktopState {
                 }
             }
         }
-        self.scratchpads[index].root = None;
-        self.scratchpads[index].host = None;
-        self.scratchpads[index].pending = None;
-        self.scratchpads[index].reveal = None;
-        self.scratchpads[index].focus_loss_armed = false;
-        self.scratchpads[index].geometry_output = None;
-        self.scratchpads[index].placements.clear();
-        if self.focused_scratchpad == Some(scratchpad) {
-            self.focused_scratchpad = None;
-        }
+        self.clear_scratchpad_attachment(index);
         self.retile_workspace(source);
         self.retile_workspace(target.into());
     }
@@ -199,14 +190,19 @@ impl DesktopState {
         else {
             return;
         };
-        self.scratchpads[index].root = None;
-        self.scratchpads[index].host = None;
-        self.scratchpads[index].focus_loss_armed = false;
-        self.scratchpads[index].geometry_output = None;
-        self.scratchpads[index].placements.clear();
-        self.scratchpads[index].pending = None;
-        self.scratchpads[index].reveal = None;
-        if self.focused_scratchpad == Some(self.scratchpads[index].id) {
+        self.clear_scratchpad_attachment(index);
+    }
+
+    fn clear_scratchpad_attachment(&mut self, index: usize) {
+        let entry = &mut self.scratchpads[index];
+        entry.root = None;
+        entry.host = None;
+        entry.pending = None;
+        entry.reveal = None;
+        entry.focus_loss_armed = false;
+        entry.geometry_output = None;
+        entry.placements.clear();
+        if self.focused_scratchpad == Some(entry.id) {
             self.focused_scratchpad = None;
         }
     }
