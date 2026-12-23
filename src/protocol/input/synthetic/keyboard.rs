@@ -12,7 +12,7 @@ use smithay::{
     backend::input::{KeyState as BackendKeyState, Keycode},
     input::{
         Seat,
-        keyboard::{Error as KeyboardError, KeyboardSource, KeymapFile, ModifiersState},
+        keyboard::{KeyboardSource, KeymapFile, ModifiersState},
     },
     reexports::{
         wayland_protocols_misc::zwp_virtual_keyboard_v1::server::{
@@ -239,16 +239,8 @@ impl VirtualKeyboardState {
         Some((self.physical_keymap.clone(), recipients, active.owner))
     }
 
-    pub(in crate::protocol) fn prepare_physical_keymap(
-        &self,
-        config: &sweets_config::KeyboardConfig,
-    ) -> Result<Arc<KeymapFile>, KeyboardError> {
-        let keymap = crate::config::keymap::compile(config)?;
-        Ok(Arc::new(KeymapFile::new(&keymap)))
-    }
-
-    pub(in crate::protocol) fn commit_physical_keymap(&mut self, keymap: Arc<KeymapFile>) {
-        self.physical_keymap = keymap;
+    pub(in crate::protocol) fn commit_physical_keymap(&mut self, keymap: KeymapFile) {
+        self.physical_keymap = Arc::new(keymap);
     }
 }
 
