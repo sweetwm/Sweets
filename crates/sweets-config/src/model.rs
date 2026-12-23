@@ -1522,6 +1522,20 @@ impl LayoutKind {
         Self::Scrolling,
     ];
 
+    /// Slot in per-layout style storage.
+    pub const fn style_index(self) -> usize {
+        match self {
+            Self::Tile => 0,
+            Self::Monocle => 1,
+            Self::Centered => 2,
+            Self::Grid => 3,
+            Self::Columns => 4,
+            Self::Deck => 5,
+            Self::Dwindle => 6,
+            Self::Scrolling => 7,
+        }
+    }
+
     pub(crate) fn parse(name: &str) -> Option<Self> {
         if name.eq_ignore_ascii_case("tile") {
             Some(Self::Tile)

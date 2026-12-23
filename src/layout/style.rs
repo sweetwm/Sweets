@@ -72,20 +72,22 @@ pub(crate) struct LayoutStyleOverrides {
 
 impl LayoutStyleOverrides {
     pub(crate) fn from_config(config: sweets_config::LayoutStylesConfig) -> Self {
-        Self {
-            styles: LayoutKind::ALL.map(|layout| StyleLayer::from_config(config.get(layout))),
+        let mut overrides = Self::default();
+        for layout in LayoutKind::ALL {
+            overrides.styles[layout.style_index()] = StyleLayer::from_config(config.get(layout));
         }
+        overrides
     }
 
     pub(crate) fn get(self, layout: LayoutKind) -> StyleLayer {
-        self.styles[layout_index(layout)]
+        self.styles[layout.style_index()]
     }
 
     #[cfg(test)]
     pub(crate) fn with_border_widths(widths: &[(LayoutKind, i32)]) -> Self {
         let mut overrides = Self::default();
         for (layout, width) in widths {
-            let style = &mut overrides.styles[layout_index(*layout)];
+            let style = &mut overrides.styles[layout.style_index()];
             *style = style.with_border_width(*width);
         }
         overrides
@@ -99,7 +101,7 @@ impl LayoutStyleOverrides {
         outer: Option<LayoutEdges>,
         smart: Option<bool>,
     ) -> Self {
-        let style = &mut self.styles[layout_index(layout)];
+        let style = &mut self.styles[layout.style_index()];
         *style = style.with_gaps(inner, outer, smart);
         self
     }
@@ -110,21 +112,49 @@ impl LayoutStyleOverrides {
         layout: LayoutKind,
         radius: sweets_config::CornerRadius,
     ) -> Self {
-        let style = &mut self.styles[layout_index(layout)];
+        let style = &mut self.styles[layout.style_index()];
         *style = style.with_corner_radius(radius);
         self
     }
 }
 
-const fn layout_index(layout: LayoutKind) -> usize {
-    match layout {
-        LayoutKind::Tile => 0,
-        LayoutKind::Monocle => 1,
-        LayoutKind::Centered => 2,
-        LayoutKind::Grid => 3,
-        LayoutKind::Columns => 4,
-        LayoutKind::Deck => 5,
-        LayoutKind::Dwindle => 6,
-        LayoutKind::Scrolling => 7,
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::{LayoutEdges, LayoutKind, LayoutStyleOverrides, StyleLayer};
+
+    #[test]
+    fn distinct_lua_styles_stay_with_each_layout() {
+        let styles = LayoutKind::ALL.into_iter().rev().zip(1_u16..);
+        let mut source = String::new();
+        for (layout, value) in styles.clone() {
+            writeln!(
+                source,
+                "sweets.layout_style(\"{}\", {{ border = {{width = {value}}}, \
+                 gaps = {{inner = {value}, outer = {value}, smart = false}}, \
+                 window = {{corner_radius = {value}}} }})",
+                layout.name(),
+            )
+            .expect("write layout style");
+        }
+        let config = sweets_config::load_source("layout-styles.lua", source.as_bytes())
+            .expect("load layout styles");
+        let overrides = LayoutStyleOverrides::from_config(config.layout_styles());
+        for (layout, value) in styles {
+            let pixels = i32::from(value);
+            assert_eq!(
+                overrides.get(layout),
+                StyleLayer {
+                    border_width: Some(pixels),
+                    gaps_inner: Some(pixels),
+                    gaps_outer: Some(LayoutEdges::uniform(pixels)),
+                    gaps_smart: Some(false),
+                    corner_radius: Some(sweets_config::CornerRadius::uniform(value)),
+                },
+                "style for {}",
+                layout.name(),
+            );
+        }
     }
 }
