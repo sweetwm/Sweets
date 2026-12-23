@@ -121,6 +121,7 @@ impl Runtime {
             config,
             cursor_theme,
             xwayland.wayland_client(),
+            startup.error().is_some(),
         )
         .context("creating compositor protocol state")?;
         if let Some(error) = startup.error() {

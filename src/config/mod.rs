@@ -4,6 +4,7 @@ use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph, Settin
 
 pub(crate) mod artwork;
 pub(crate) mod init;
+pub(crate) mod keymap;
 mod settings;
 mod watch;
 mod worker;

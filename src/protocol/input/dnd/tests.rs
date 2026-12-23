@@ -91,7 +91,8 @@ fn active_drag_cancels_source_and_releases_pointer_grab() {
     let (_cursor_worker, cursor_loader, _cursor_results) =
         crate::cursor::CursorWorker::start().expect("test cursor worker");
     let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
-    let mut state = State::new(&display.handle(), &config, cursor_theme, None).expect("test state");
+    let mut state =
+        State::new(&display.handle(), &config, cursor_theme, None, false).expect("test state");
     let pointer = state.pointer();
     let serial = SERIAL_COUNTER.next_serial();
     pointer.button(
@@ -170,7 +171,8 @@ fn unrelated_client_disconnect_does_not_cancel_active_drag() {
     let (_cursor_worker, cursor_loader, _cursor_results) =
         crate::cursor::CursorWorker::start().expect("test cursor worker");
     let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
-    let mut state = State::new(&display.handle(), &config, cursor_theme, None).expect("test state");
+    let mut state =
+        State::new(&display.handle(), &config, cursor_theme, None, false).expect("test state");
     let pointer = state.pointer();
     let serial = SERIAL_COUNTER.next_serial();
     pointer.button(

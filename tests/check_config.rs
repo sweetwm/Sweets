@@ -58,6 +58,31 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn check_config_rejects_a_layout_xkb_cannot_compile() -> Result<(), Box<dyn Error>> {
+    let fixture = Fixture::new()?;
+    let source = fixture.write(
+        "user-config/sweets/sweets.lua",
+        "sweets.keyboard({ layout = \"sweets_test_missing_xkb_layout\" })",
+    )?;
+
+    for explicit in [None, Some(source.as_path())] {
+        let output = fixture.run(Path::new(env!("CARGO_BIN_EXE_sweets")), explicit)?;
+        assert_eq!(output.status.code(), Some(1));
+        let stderr = String::from_utf8(output.stderr)?;
+        assert!(
+            stderr.contains("configuration sources attempted")
+                && stderr.contains(&format!(
+                    "invalid configuration at {}: keyboard:",
+                    source.display()
+                )),
+            "{stderr}"
+        );
+    }
+
+    Ok(())
+}
+
+#[test]
 fn check_config_managed_validates_replacement_under_the_restricted_api()
 -> Result<(), Box<dyn Error>> {
     let fixture = Fixture::new()?;
