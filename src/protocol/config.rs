@@ -1,6 +1,6 @@
 use smithay::backend::input::InputTime;
 
-use smithay::input::keyboard::{Error as KeyboardError, XkbConfig};
+use smithay::input::keyboard::Error as KeyboardError;
 
 use super::{State, pointer_extensions::PointerSuspension};
 
@@ -121,14 +121,7 @@ impl State {
                 .cancel_binding_repeat(crate::input::BindingRepeatCancel::KeymapChanged);
             let physical_keymap = self.virtual_keyboard.prepare_physical_keymap(config)?;
             self.restore_physical_keyboard_after_virtual("physical-keymap-replaced");
-            let xkb_config = XkbConfig {
-                rules: config.rules(),
-                model: config.model(),
-                layout: config.layout(),
-                variant: config.variant(),
-                options: (!config.options().is_empty()).then(|| config.options().to_owned()),
-            };
-            keyboard.set_xkb_config(self, xkb_config)?;
+            keyboard.set_xkb_config(self, crate::config::keymap::names(config))?;
             self.virtual_keyboard
                 .commit_physical_keymap(physical_keymap);
         }

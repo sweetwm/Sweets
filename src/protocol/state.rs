@@ -202,30 +202,36 @@ impl State {
         config: &sweets_config::Config,
         cursor_theme: CursorThemeState,
         xwayland_client: Option<smithay::reexports::wayland_server::Client>,
+        using_error_defaults: bool,
     ) -> Result<Self, KeyboardError> {
         super::tearing::register(display);
         let mut seat_state = SeatState::new();
         let mut seat = seat_state.new_wl_seat(display, "sweets");
         let configured_keyboard = config.keyboard();
-        let xkb_config = XkbConfig {
-            rules: configured_keyboard.rules(),
-            model: configured_keyboard.model(),
-            layout: configured_keyboard.layout(),
-            variant: configured_keyboard.variant(),
-            options: (!configured_keyboard.options().is_empty())
-                .then(|| configured_keyboard.options().to_owned()),
-        };
-        let keyboard = seat.add_keyboard(
-            xkb_config,
+        let keyboard = match seat.add_keyboard(
+            crate::config::keymap::names(configured_keyboard),
             configured_keyboard.repeat_delay(),
             configured_keyboard.repeat_rate(),
-        )?;
+        ) {
+            Err(KeyboardError::BadKeymap) if using_error_defaults => {
+                tracing::debug!(
+                    "default keyboard keymap failed; retrying without XKB environment names"
+                );
+                seat.add_keyboard_with_context_flags(
+                    XkbConfig::default(),
+                    configured_keyboard.repeat_delay(),
+                    configured_keyboard.repeat_rate(),
+                    xkbcommon::xkb::CONTEXT_NO_ENVIRONMENT_NAMES,
+                )?
+            }
+            result => result?,
+        };
         let mut modifiers = keyboard.modifier_state();
         modifiers.num_lock = configured_keyboard.numlock();
         keyboard.set_modifier_state(modifiers);
         let pointer = seat.add_pointer();
         let virtual_keyboard =
-            virtual_keyboard::VirtualKeyboardState::new(display, configured_keyboard)?;
+            virtual_keyboard::VirtualKeyboardState::new(display, keyboard.keymap_file());
 
         let primary_selection = PrimarySelectionState::new_with_filter::<Self, _>(
             display,

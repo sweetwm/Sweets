@@ -14,7 +14,8 @@ fn consumed_secondary_releases_do_not_leave_an_implicit_grab_stuck() {
     let (_cursor_worker, cursor_loader, _cursor_results) =
         crate::cursor::CursorWorker::start().expect("test cursor worker");
     let cursor_theme = crate::cursor::CursorThemeState::new(config.cursor(), cursor_loader);
-    let mut state = State::new(&display.handle(), &config, cursor_theme, None).expect("test state");
+    let mut state =
+        State::new(&display.handle(), &config, cursor_theme, None, false).expect("test state");
     let pointer = state.pointer();
     let source = PointerButtonSource::Physical("test".into());
     for secondary_first in [true, false] {

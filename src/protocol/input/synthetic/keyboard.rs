@@ -172,11 +172,8 @@ impl VirtualKeymapActivation {
 }
 
 impl VirtualKeyboardState {
-    pub(in crate::protocol) fn new(
-        display: &DisplayHandle,
-        config: &sweets_config::KeyboardConfig,
-    ) -> Result<Self, KeyboardError> {
-        Ok(Self {
+    pub(in crate::protocol) fn new(display: &DisplayHandle, physical_keymap: KeymapFile) -> Self {
+        Self {
             _global: display.create_global::<State, ZwpVirtualKeyboardManagerV1, _>(
                 PROTOCOL_VERSION,
                 VirtualKeyboardGlobalData {
@@ -190,12 +187,12 @@ impl VirtualKeyboardState {
             ),
             devices: ResourceQuota::new(VIRTUAL_KEYBOARD_LIMIT),
             next_keymap_id: 1,
-            physical_keymap: compile_physical_keymap(config)?,
+            physical_keymap: Arc::new(physical_keymap),
             activation: VirtualKeymapActivation::default(),
             focus_epoch: 0,
             keys: HashMap::new(),
             delivery: HashMap::new(),
-        })
+        }
     }
 
     fn reserve(&mut self) -> bool {
@@ -246,7 +243,8 @@ impl VirtualKeyboardState {
         &self,
         config: &sweets_config::KeyboardConfig,
     ) -> Result<Arc<KeymapFile>, KeyboardError> {
-        compile_physical_keymap(config)
+        let keymap = crate::config::keymap::compile(config)?;
+        Ok(Arc::new(KeymapFile::new(&keymap)))
     }
 
     pub(in crate::protocol) fn commit_physical_keymap(&mut self, keymap: Arc<KeymapFile>) {
@@ -678,23 +676,6 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
             "removed a trusted virtual keyboard"
         );
     }
-}
-
-fn compile_physical_keymap(
-    config: &sweets_config::KeyboardConfig,
-) -> Result<Arc<KeymapFile>, KeyboardError> {
-    let context = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
-    let keymap = xkb::Keymap::new_from_names(
-        &context,
-        config.rules(),
-        config.model(),
-        config.layout(),
-        config.variant(),
-        (!config.options().is_empty()).then(|| config.options().to_owned()),
-        xkb::KEYMAP_COMPILE_NO_FLAGS,
-    )
-    .ok_or(KeyboardError::BadKeymap)?;
-    Ok(Arc::new(KeymapFile::new(&keymap)))
 }
 
 fn load_keymap(format: u32, fd: OwnedFd, size: u32) -> Result<KeymapFile, String> {

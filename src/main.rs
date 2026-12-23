@@ -136,6 +136,9 @@ fn check_config(check: cli::ConfigCheck) -> ExitCode {
     };
     match attempt.result() {
         Ok(loaded) => {
+            if let Err(error) = config::keymap::validate(loaded) {
+                return report_config_failure(attempt.source_graph(), &error);
+            }
             if let Err(error) =
                 config::artwork::load(loaded.config(), loaded.path(), &mut Vec::new())
             {
@@ -160,18 +163,23 @@ fn check_config(check: cli::ConfigCheck) -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        Err(error) => {
-            eprintln!(
-                "{}",
-                ConfigSources {
-                    graph: attempt.source_graph(),
-                    attempted: true,
-                }
-            );
-            eprintln!("{error}");
-            ExitCode::FAILURE
-        }
+        Err(error) => report_config_failure(attempt.source_graph(), error),
     }
+}
+
+fn report_config_failure(
+    graph: &sweets_config::ConfigSourceGraph,
+    error: &sweets_config::ConfigError,
+) -> ExitCode {
+    eprintln!(
+        "{}",
+        ConfigSources {
+            graph,
+            attempted: true,
+        }
+    );
+    eprintln!("{error}");
+    ExitCode::FAILURE
 }
 
 struct ConfigSources<'a> {
@@ -235,7 +243,10 @@ fn startup_config(backend: sweets_config::ConfigBackend) -> config::StartupConfi
     let watch_paths = attempt.watch_paths().to_vec();
     let retry_paths = attempt.source_graph().retry_paths();
     let source_graph = attempt.source_graph().clone();
-    match attempt.into_result() {
+    match attempt.into_result().and_then(|loaded| {
+        config::keymap::validate(&loaded)?;
+        Ok(loaded)
+    }) {
         Ok(loaded) if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults => {
             tracing::info!(
                 searched = ?watch_paths,

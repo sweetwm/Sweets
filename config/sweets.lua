@@ -136,6 +136,7 @@ sweets.pointer({
     hide_when_following = false,
 })
 
+-- Run sweets --check-config after changing XKB names.
 sweets.keyboard({
     repeat_delay = 200,
     repeat_rate = 25,
