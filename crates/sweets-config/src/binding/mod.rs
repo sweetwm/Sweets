@@ -802,6 +802,13 @@ struct PendingSet {
     unmatched: BindingModeUnmatched,
 }
 
+/// a shared trigger that a later default-set layer removed or stopped sharing
+struct WithdrawnShare {
+    layer: usize,
+    sequence: Vec<BindingTrigger>,
+    context: BindingContext,
+}
+
 pub(crate) struct BindingBuilder {
     sets: Vec<PendingSet>,
     active: Option<usize>,
@@ -945,7 +952,8 @@ impl BindingBuilder {
             .filter_map(|set| set.name.clone())
             .collect::<Vec<_>>();
         let mut sets = self.sets;
-        let default = build_set(sets.remove(0).pending, mod_key, &names, None, 0, &[])?;
+        let (default, withdrawn) =
+            build_set(sets.remove(0).pending, mod_key, &names, None, 0, &[], &[])?;
         let shared = default
             .iter()
             .filter(|binding| binding.options.all_modes)
@@ -961,13 +969,14 @@ impl BindingBuilder {
                         unreachable!("the fallback mode name is a valid identifier")
                     })
                 });
-                let bindings = build_set(
+                let (bindings, _) = build_set(
                     set.pending,
                     mod_key,
                     &names,
                     Some(&name),
                     set.declared_layer,
                     &shared,
+                    &withdrawn,
                 )?;
                 Ok(BindingModeSet::new(name, bindings, set.unmatched))
             })
@@ -983,7 +992,8 @@ fn build_set(
     owner: Option<&BindingModeName>,
     owner_layer: usize,
     shared: &[Binding],
-) -> Result<Vec<Binding>, (usize, String)> {
+    withdrawn: &[WithdrawnShare],
+) -> Result<(Vec<Binding>, Vec<WithdrawnShare>), (usize, String)> {
     let mut bindings = emergency_bindings(mod_key);
     for binding in shared {
         if let Some(index) = bindings.iter().position(|existing| {
@@ -994,6 +1004,7 @@ fn build_set(
             bindings.push(binding.clone());
         }
     }
+    let mut newly_withdrawn = Vec::new();
     let mut mentioned = HashSet::new();
     let mut layer = 0;
     let mut leaves_mode = false;
@@ -1079,6 +1090,15 @@ fn build_set(
         let existing = bindings
             .iter()
             .position(|binding| binding.sequence() == sequence && binding.context() == context);
+        if existing.is_some_and(|index| bindings[index].options.all_modes)
+            && !resolved.as_ref().is_some_and(|bind| bind.options.all_modes)
+        {
+            newly_withdrawn.push(WithdrawnShare {
+                layer: pending.layer,
+                sequence: sequence.clone(),
+                context,
+            });
+        }
         match (resolved, existing) {
             (Some(bind), Some(existing)) => {
                 bindings[existing] = Binding::from_sequence(sequence, bind);
@@ -1105,6 +1125,13 @@ fn build_set(
                 // `existing` has the same position-derived invariant
                 bindings.swap_remove(existing);
             }
+            // the trigger was shared when this layer opted out of it
+            (None, None)
+                if withdrawn.iter().any(|share| {
+                    share.layer > pending.layer
+                        && share.sequence == sequence
+                        && share.context == context
+                }) => {}
             (None, None) => {
                 return Err((
                     pending.layer,
@@ -1181,7 +1208,7 @@ fn build_set(
             ));
         }
     }
-    Ok(bindings)
+    Ok((bindings, newly_withdrawn))
 }
 
 fn resolve_action(
