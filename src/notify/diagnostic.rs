@@ -27,7 +27,11 @@ impl ConfigErrorBarContent {
             ConfigErrorKind::SourceTooLarge => "SOURCE TOO LARGE",
             ConfigErrorKind::Invalid => "INVALID CONFIG",
         };
-        Self::new(badge, error.path(), error.presentation_detail())
+        let mut content = Self::new(badge, error.path(), error.presentation_detail());
+        if let (Some(path), Some(line)) = (error.path(), error.line()) {
+            content.source = Some(source_label(path, Some(line)));
+        }
+        content
     }
 
     pub(crate) fn apply_error(path: &Path, error: impl std::fmt::Display) -> Self {
@@ -152,6 +156,21 @@ mod tests {
     use std::path::Path;
 
     use super::ConfigErrorBarContent;
+
+    #[test]
+    fn an_error_found_after_evaluation_shows_its_line() {
+        let error = sweets_config::load_source(
+            Path::new("/tmp/parts/child.lua"),
+            b"\nsweets.bind('F6', 'mode', 'resise')",
+        )
+        .expect_err("the mode is missing");
+        let content = ConfigErrorBarContent::from_config_error(&error);
+        assert_eq!(content.source.as_deref(), Some("child.lua · line 2"));
+        assert_eq!(
+            content.message,
+            "binding `F6` names undeclared binding mode `resise`"
+        );
+    }
 
     #[test]
     fn syntax_diagnostic_separates_source_line_and_message() {

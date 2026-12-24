@@ -10,10 +10,11 @@ use crate::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
     },
+    origin::Origin,
 };
 
 struct GestureTemplate {
-    layer: usize,
+    origin: Origin,
     fingers: u8,
     direction: GestureDirection,
     modifiers: ModifierTemplate,
@@ -31,13 +32,11 @@ enum TemplateAction {
 pub(crate) struct GestureBuilder {
     settings: GestureSettings,
     declarations: Vec<GestureTemplate>,
-    layer: usize,
     settings_seen: bool,
 }
 
 impl GestureBuilder {
     pub(crate) fn begin_layer(&mut self) {
-        self.layer = self.layer.saturating_add(1);
         self.settings_seen = false;
     }
 
@@ -45,13 +44,13 @@ impl GestureBuilder {
         self,
         mod_key: ModKey,
         mode_index: impl Fn(&str) -> Option<crate::BindingModeIndex>,
-    ) -> Result<crate::GestureConfig, (usize, String)> {
+    ) -> Result<crate::GestureConfig, (Origin, String)> {
         let mut bindings = Vec::with_capacity(self.declarations.len());
         for declaration in self.declarations {
             let modifiers = declaration
                 .modifiers
                 .resolve(mod_key)
-                .map_err(|error| (declaration.layer, error))?;
+                .map_err(|error| (declaration.origin.clone(), error))?;
             let action = match declaration.action {
                 TemplateAction::Workspace => GestureAction::Workspace,
                 TemplateAction::ScrollStrip => GestureAction::ScrollStrip,
@@ -63,7 +62,7 @@ impl GestureBuilder {
                                 format!("gesture names unknown binding mode `{name}`")
                             })
                         })
-                        .map_err(|error| (declaration.layer, error))?,
+                        .map_err(|error| (declaration.origin, error))?,
                 ),
             };
             bindings.push(GestureBinding::new(
@@ -85,9 +84,10 @@ pub(crate) fn install(
     let declaration_candidate = Rc::clone(&candidate);
     sweets.set(
         "gesture",
-        lua.create_function(move |_, table: Table| {
+        lua.create_function(move |lua, table: Table| {
             let declaration = parse_declaration(table)?;
             let mut candidate = declaration_candidate.borrow_mut();
+            let origin = candidate.origin(lua);
             let builder = candidate.gesture_builder_mut();
             if builder.declarations.len() == GESTURE_LIMIT {
                 return Err(schema_error(format!(
@@ -95,7 +95,7 @@ pub(crate) fn install(
                 )));
             }
             builder.declarations.push(GestureTemplate {
-                layer: builder.layer,
+                origin,
                 ..declaration
             });
             Ok(())
@@ -176,7 +176,7 @@ fn parse_declaration(table: Table) -> mlua::Result<GestureTemplate> {
     }
     .map_err(schema_error)?;
     Ok(GestureTemplate {
-        layer: 0,
+        origin: Origin::default(),
         fingers,
         direction,
         modifiers,

@@ -1352,6 +1352,92 @@ mod tests {
     }
 
     #[test]
+    fn checks_after_evaluation_name_the_declaring_file_and_line() {
+        let directory = test_directory();
+        let include = |root: &str| {
+            let root = directory.join(root);
+            std::fs::create_dir_all(root.join("parts")).expect("create include directory");
+            (root.join("sweets.lua"), root.join("parts/child.lua"))
+        };
+        let (system, system_child) = include("system");
+        let (user, user_child) = include("user");
+        let load = |installed: &str, own: &str| {
+            std::fs::write(&system, installed).expect("write installed root");
+            std::fs::write(&user, own).expect("write user root");
+            load_paths(user.clone(), Some(system.clone())).expect_err("the candidate is invalid")
+        };
+        let include = r#"sweets.include("parts/child.lua")"#;
+        let valid = "sweets.gaps({ inner = 1 })";
+
+        // every declaration at fault is on line 3
+        for bad in [
+            "sweets.bind('F6', 'close')\nsweets.bind('f6', 'minimize')",
+            "\nsweets.bind('F6', 'mode', 'resise')",
+            "\nsweets.unbind('F9')",
+            "sweets.bind('F6', 'close')\nsweets.bind('F6 a', 'minimize')",
+            "\nsweets.mode('stuck', function()\nsweets.bind('F6', 'close') end)",
+            "sweets.bind('F6', 'close', { allow_extra_modifiers = true })\n\
+             sweets.bind('Shift+F6', 'close', { allow_extra_modifiers = true })",
+            "\nsweets.gesture({ fingers = 3, direction = 'up',\naction = 'mode', argument = 'resise' })",
+            "\nsweets.hot_corner('top-left', 'mode', 'resise')",
+            "sweets.monitor('A', { position = { right_of = 'B' } })\n\
+             sweets.monitor('B', { position = { left_of = 'A' } })",
+        ] {
+            let bad = format!("-- first line\n{bad}\n");
+            for (child, root, error) in [
+                (&user_child, &user, (valid, include)),
+                (&system_child, &system, (include, valid)),
+            ] {
+                std::fs::write(child, &bad).expect("write include");
+                let error = load(error.0, error.1);
+                assert_eq!(error.path(), Some(child.as_path()), "{bad}{error}");
+                assert_eq!(error.line(), Some(3), "{bad}{error}");
+                assert!(
+                    error.to_string().contains(&format!(
+                        "{}:3: root {}: ",
+                        child.display(),
+                        root.display()
+                    )),
+                    "{error}"
+                );
+            }
+            for (root, error) in [(&user, load(valid, &bad)), (&system, load(&bad, valid))] {
+                assert_eq!(error.path(), Some(root.as_path()), "{bad}{error}");
+                assert_eq!(error.line(), Some(3), "{bad}{error}");
+                assert!(!error.to_string().contains("root "), "{error}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_conflict_across_layers_names_the_later_declaration() {
+        let directory = test_directory();
+        let system = directory.join("system.lua");
+        let user = directory.join("user.lua");
+        let shared = "\nsweets.bind('MOD+Shift+Q a', 'close', { all_modes = true })";
+        let mode =
+            "\n\nsweets.mode('quiet', function() sweets.bind('Escape', 'mode', 'default') end)";
+        let free = "sweets.unbind('MOD+Shift+Q')";
+        for (installed, own, line) in [
+            // the shared sequence meets the mode's built-in quit key
+            (format!("{free}{shared}"), mode.to_owned(), 3),
+            (mode.to_owned(), format!("{free}{shared}"), 2),
+            (
+                "sweets.monitor('A', { position = { right_of = 'B' } })".to_owned(),
+                "\nsweets.monitor('B', { position = { left_of = 'A' } })".to_owned(),
+                2,
+            ),
+        ] {
+            std::fs::write(&system, installed).expect("write installed layer");
+            std::fs::write(&user, own).expect("write user layer");
+            let error =
+                load_paths(user.clone(), Some(system.clone())).expect_err("the layers conflict");
+            assert_eq!(error.path(), Some(user.as_path()), "{error}");
+            assert_eq!(error.line(), Some(line), "{error}");
+        }
+    }
+
+    #[test]
     fn included_singletons_follow_installed_and_user_layer_boundaries() {
         let directory = test_directory();
         let user_path = directory.join("user.lua");

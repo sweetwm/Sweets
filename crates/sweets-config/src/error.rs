@@ -21,6 +21,7 @@ pub enum ConfigErrorKind {
 pub struct ConfigError {
     kind: ConfigErrorKind,
     path: Option<PathBuf>,
+    line: Option<u32>,
     detail: String,
     presentation_detail: String,
 }
@@ -40,6 +41,7 @@ impl ConfigError {
         Self {
             kind,
             path,
+            line: None,
             presentation_detail: detail.clone(),
             detail,
         }
@@ -58,9 +60,15 @@ impl ConfigError {
         Self {
             kind,
             path,
+            line: None,
             detail: sanitize_detail(&bounded.text),
             presentation_detail,
         }
+    }
+
+    pub(crate) fn at_line(mut self, line: usize) -> Self {
+        self.line = u32::try_from(line).ok();
+        self
     }
 
     /// failure category.
@@ -71,6 +79,12 @@ impl ConfigError {
     /// configuration source associated with the failure, when known.
     pub fn path(&self) -> Option<&std::path::Path> {
         self.path.as_deref()
+    }
+
+    /// line of the declaration a check after evaluation refused; an error raised
+    /// during evaluation carries its line in the detail instead.
+    pub fn line(&self) -> Option<u32> {
+        self.line
     }
 
     /// bounded, sanitized failure detail without the category or source prefix.
@@ -93,6 +107,12 @@ impl fmt::Display for ConfigError {
             ConfigErrorKind::Invalid => "invalid configuration",
         };
         match &self.path {
+            Some(path) if let Some(line) = self.line => write!(
+                formatter,
+                "{label} at {}:{line}: {}",
+                path.display(),
+                self.detail
+            ),
             Some(path) => write!(formatter, "{label} at {}: {}", path.display(), self.detail),
             None => write!(formatter, "{label}: {}", self.detail),
         }
