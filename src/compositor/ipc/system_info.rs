@@ -54,7 +54,7 @@ impl State {
                 generation: config.generation,
                 accepted_generation: config.accepted_generation,
                 reload_pending: config.reload_pending,
-                last_reload_failed: config.last_error.is_some(),
+                last_reload_failed: self.active_config.ipc_reload_event().failed,
             },
             xwayland: SystemXWaylandInfo {
                 configured_enabled: xwayland.configured_enabled,

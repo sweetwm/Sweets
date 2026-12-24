@@ -15,6 +15,16 @@ impl State {
         }
     }
 
+    pub(crate) fn keep_config_error(
+        &mut self,
+        content: ConfigErrorBarContent,
+        style: &sweets_config::NotifyConfig,
+    ) {
+        if self.config_error_bars.keep(content, style) {
+            self.config_error_bar_changed();
+        }
+    }
+
     pub(crate) fn clear_config_error(&mut self) {
         if self.config_error_bars.clear() {
             self.config_error_bar_changed();

@@ -53,6 +53,18 @@ impl ConfigErrorBars {
         true
     }
 
+    /// keeps an unresolved error up after an accepted reload, unless it was dismissed
+    pub(crate) fn keep(
+        &mut self,
+        content: ConfigErrorBarContent,
+        style: &sweets_config::NotifyConfig,
+    ) -> bool {
+        if self.dismissed && self.content.as_ref() == Some(&content) {
+            return false;
+        }
+        self.show(content, style)
+    }
+
     pub(crate) fn clear(&mut self) -> bool {
         let changed = self.content.take().is_some() || !self.bars.is_empty();
         self.revision = next_revision(self.revision);
@@ -269,6 +281,14 @@ mod tests {
             .take_render_request()
             .expect("new failure should render after dismissal");
         assert!(second.revision > first.revision);
+
+        // an accepted reload repeats an unresolved error, but not one already dismissed
+        let shader =
+            ConfigErrorBarContent::apply_error(std::path::Path::new("open.glsl"), "shader");
+        assert!(bars.keep(shader.clone(), &style));
+        assert!(bars.dismiss());
+        assert!(!bars.keep(shader, &style));
+        assert!(bars.take_render_request().is_none());
         assert!(bars.clear());
         assert!(bars.take_render_request().is_none());
     }

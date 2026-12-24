@@ -34,8 +34,10 @@ impl ConfigErrorBarContent {
         Self::new("APPLY ERROR", Some(path), &error.to_string())
     }
 
-    pub(crate) fn shader_error(path: &Path, error: impl std::fmt::Display) -> Self {
-        Self::new("SHADER ERROR", Some(path), &error.to_string())
+    pub(crate) fn shader_error(
+        error: &crate::rendering::animation_shader::AnimationShaderError,
+    ) -> Self {
+        Self::new("SHADER ERROR", Some(&error.path), &error.to_string())
     }
 
     pub(crate) fn terminal_error(message: &str) -> Self {

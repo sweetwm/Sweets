@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use sweets_config::{Config, ConfigError, ConfigOrigin, ConfigSourceGraph, SettingsMetadata};
 
+use crate::rendering::animation_shader::AnimationShaderError;
+
 pub(crate) mod artwork;
 pub(crate) mod init;
 pub(crate) mod keymap;
@@ -118,6 +120,8 @@ pub(crate) struct ActiveConfig {
     path: PathBuf,
     origin: ActiveConfigOrigin,
     last_error: Option<String>,
+    /// the accepted config names this shader, but it draws a fade
+    shader_failure: Option<AnimationShaderError>,
     window_rules_changed: bool,
     visible_desktop_changed: bool,
     active_watch_paths: Vec<PathBuf>,
@@ -139,6 +143,7 @@ impl ActiveConfig {
             path: sweets_config::resolve_user_path().unwrap_or_default(),
             origin: ActiveConfigOrigin::MissingDefaults,
             last_error: None,
+            shader_failure: None,
             window_rules_changed: false,
             visible_desktop_changed: false,
             active_watch_paths: sweets_config::resolve_watch_paths().unwrap_or_default(),
@@ -148,7 +153,10 @@ impl ActiveConfig {
         }
     }
 
-    pub(crate) fn from_startup(startup: &StartupConfig) -> Self {
+    pub(crate) fn from_startup(
+        startup: &StartupConfig,
+        shader_failure: Option<AnimationShaderError>,
+    ) -> Self {
         Self {
             current: startup.config.clone(),
             settings: startup.settings.clone(),
@@ -159,6 +167,7 @@ impl ActiveConfig {
             path: startup.path.clone(),
             origin: startup.origin,
             last_error: startup.error.as_ref().map(ToString::to_string),
+            shader_failure,
             window_rules_changed: false,
             visible_desktop_changed: false,
             active_watch_paths: startup.watch_paths.clone(),
@@ -182,6 +191,14 @@ impl ActiveConfig {
 
     pub(crate) fn artwork(&self) -> &Option<artwork::Artwork> {
         &self.artwork
+    }
+
+    pub(crate) fn shader_failure(&self) -> Option<&AnimationShaderError> {
+        self.shader_failure.as_ref()
+    }
+
+    pub(crate) fn set_shader_failure(&mut self, failure: Option<AnimationShaderError>) {
+        self.shader_failure = failure;
     }
 
     pub(crate) fn begin_reload(&mut self) -> u64 {
@@ -302,7 +319,12 @@ impl ActiveConfig {
             watch,
             generation: self.completed_generation,
             reload_pending: self.latest_requested != self.completed_generation,
-            last_error: self.last_error.as_deref().map(bounded),
+            last_error: self
+                .last_error
+                .clone()
+                .or_else(|| self.shader_failure.as_ref().map(ToString::to_string))
+                .as_deref()
+                .map(bounded),
             rule_count: self.current.window_rules().len() as u16,
             window_rules_changed: self.window_rules_changed,
             visible_desktop_changed: self.visible_desktop_changed,
@@ -444,7 +466,7 @@ mod tests {
         );
 
         assert!(
-            ActiveConfig::from_startup(&startup)
+            ActiveConfig::from_startup(&startup, None)
                 .ipc_settings()
                 .is_none()
         );
@@ -682,6 +704,28 @@ mod tests {
         let settings = active.ipc_settings().expect("settings must be accepted");
         assert_eq!(settings.accepted_generation, equivalent);
         assert_eq!(settings.managed_revision, Some("ab".repeat(32)));
+    }
+
+    #[test]
+    fn an_accepted_reload_keeps_reporting_a_shader_that_still_fails() {
+        let mut active = ActiveConfig::new(sweets_config::Config::default());
+        active.set_shader_failure(Some(super::AnimationShaderError {
+            family: "window_open",
+            renderer: "the test renderer".to_owned(),
+            path: PathBuf::from("open.glsl"),
+        }));
+        let generation = active.begin_reload();
+        active.commit_reload(generation, candidate("#112233"), false, false);
+
+        let snapshot = active.ipc_snapshot(super::ConfigWatcher::disabled().ipc_snapshot());
+        assert_eq!(snapshot.accepted_generation, Some(generation));
+        assert!(
+            snapshot
+                .last_error
+                .is_some_and(|error| error.contains("window_open"))
+        );
+        // the reload itself was accepted, so a client that saved must not see a rejection
+        assert!(!active.ipc_reload_event().failed);
     }
 
     fn candidate(background: &str) -> ReloadCandidate {

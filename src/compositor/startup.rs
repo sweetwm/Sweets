@@ -248,10 +248,8 @@ impl Runtime {
         let shader_failures =
             backend.install_animation_shaders_best_effort(config.animation_shaders());
         if let Some(error) = shader_failures.first() {
-            compositor.show_config_error(
-                ConfigErrorBarContent::shader_error(error.path(), error),
-                config.notify(),
-            );
+            compositor
+                .show_config_error(ConfigErrorBarContent::shader_error(error), config.notify());
         }
         backend.log_policy_selector_resolutions(config.workspace_rules(), config.window_rules());
         compositor.place_pointer_at_startup();
@@ -456,7 +454,7 @@ impl Runtime {
             notify_loader,
             session,
             xwayland,
-            active_config: ActiveConfig::from_startup(startup),
+            active_config: ActiveConfig::from_startup(startup, shader_failures.into_iter().next()),
             gaming_mode: false,
             debug_damage: false,
             config_watcher,
