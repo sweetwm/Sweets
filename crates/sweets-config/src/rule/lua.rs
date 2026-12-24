@@ -752,7 +752,7 @@ fn table_field_count(table: &Table) -> mlua::Result<usize> {
 
 pub(crate) fn parse_size(value: Value, context: &str) -> mlua::Result<RuleSize> {
     let table = table_value(value, context)?;
-    validate_pair_shape(&table, context)?;
+    validate_pair_shape(&table, context, "values")?;
     Ok(RuleSize::new(
         parse_length(table.raw_get::<Value>(1)?, &format!("{context} width"))?,
         parse_length(table.raw_get::<Value>(2)?, &format!("{context} height"))?,
@@ -794,7 +794,7 @@ pub(crate) fn parse_position(value: Value, context: &str) -> mlua::Result<RulePo
             ))
         }
         Value::Table(table) => {
-            validate_pair_shape(&table, context)?;
+            validate_pair_shape(&table, context, "values")?;
             Ok(RulePosition::Coordinates(
                 parse_length(table.raw_get::<Value>(1)?, &format!("{context} x"))?,
                 parse_length(table.raw_get::<Value>(2)?, &format!("{context} y"))?,
@@ -877,10 +877,11 @@ pub(crate) fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
     Ok(table)
 }
 
-fn validate_pair_shape(table: &Table, field: &str) -> mlua::Result<()> {
+/// checks for exactly two consecutive entries, called `entries` in the message
+pub(crate) fn validate_pair_shape(table: &Table, field: &str, entries: &str) -> mlua::Result<()> {
     if table.raw_len() != 2 {
         return Err(schema_error(format!(
-            "{field} must contain exactly two values"
+            "{field} must contain exactly two {entries}"
         )));
     }
     let mut fields = 0;
