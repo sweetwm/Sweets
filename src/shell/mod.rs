@@ -1659,8 +1659,38 @@ impl ShellState {
         true
     }
 
+    /// accepted configuration reloads reclaim every runtime window and gaps
+    /// override: `None` without one, otherwise whether a shown window changed
+    pub(crate) fn clear_runtime_overrides(&mut self) -> Option<bool> {
+        let shown = |shell: &Self| {
+            shell
+                .desktop
+                .stacking_top_to_bottom()
+                .map(|id| {
+                    let outer = shell.desktop.target(id);
+                    (
+                        id,
+                        outer,
+                        shell.desktop.content_target(id),
+                        outer.map(|outer| shell.effective_corner_radius(id, outer)),
+                        shell
+                            .views
+                            .iter()
+                            .find(|view| view.id() == id)
+                            .map(|view| shell.drawn_opacity(view)),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let before = shown(self);
+        let stacking = self.clear_stacking_overrides();
+        let opacity = self.clear_opacity_overrides();
+        let gaps = self.clear_gaps_overrides();
+        (stacking || opacity || gaps).then(|| shown(self) != before)
+    }
+
     /// accepted configuration reloads reclaim the retained opening stacking
-    pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
+    fn clear_stacking_overrides(&mut self) -> bool {
         if !self.desktop.has_stacking_overrides() {
             return false;
         }
@@ -1675,7 +1705,7 @@ impl ShellState {
     }
 
     /// accepted configuration reloads reclaim every runtime gaps override
-    pub(crate) fn clear_gaps_overrides(&mut self) -> bool {
+    fn clear_gaps_overrides(&mut self) -> bool {
         self.capture_resize_presentation();
         if !self.desktop.clear_gaps_overrides() {
             self.finish_resize_transactions();

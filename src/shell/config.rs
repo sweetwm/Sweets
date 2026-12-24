@@ -256,3 +256,63 @@ impl ShellState {
         visible_layout_changed || border_changed
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::{
+        desktop::{OutputDescriptor, OutputIdentity, ResizeDirection, StackingClass, WorkspaceId},
+        layout::LayoutRect,
+        shell::ShellState,
+    };
+    use sweets_config::GapsTarget;
+
+    #[test]
+    fn a_cleared_override_is_visible_only_when_a_shown_window_changes() {
+        let mut shell = ShellState::default();
+        shell.desktop.sync_outputs(vec![OutputDescriptor::new(
+            OutputIdentity::new("test", "", "", ""),
+            "test".to_owned(),
+            LayoutRect::new((0, 0), (1_000, 800)),
+        )]);
+        let switch = |shell: &mut ShellState, number| {
+            let workspace = WorkspaceId::from_number(number).expect("workspace");
+            assert!(shell.desktop.switch_workspace(workspace));
+        };
+        let grow = |shell: &mut ShellState| {
+            assert!(
+                shell
+                    .desktop
+                    .change_gaps(GapsTarget::Outer, ResizeDirection::Grow)
+            );
+        };
+        assert_eq!(shell.clear_runtime_overrides(), None, "nothing to clear");
+        grow(&mut shell);
+        assert_eq!(shell.clear_runtime_overrides(), Some(false), "no window");
+
+        let lower = shell.desktop.create_view(true).expect("first window");
+        assert!(shell.desktop.map_view(lower));
+        let upper = shell.desktop.create_view(true).expect("second window");
+        assert!(shell.desktop.map_view(upper));
+        let raise = |shell: &mut ShellState| {
+            assert!(
+                shell
+                    .desktop
+                    .toggle_stacking_override(lower, StackingClass::Above)
+            );
+        };
+        raise(&mut shell);
+        assert_eq!(shell.clear_runtime_overrides(), Some(true), "stacking");
+        raise(&mut shell);
+        switch(&mut shell, 2);
+        assert_eq!(shell.clear_runtime_overrides(), Some(false), "hidden order");
+
+        let tiled = shell.desktop.create_view(false).expect("tiled window");
+        assert!(shell.desktop.map_view(tiled));
+        grow(&mut shell);
+        assert_eq!(shell.clear_runtime_overrides(), Some(true), "gaps");
+        grow(&mut shell);
+        switch(&mut shell, 1);
+        assert_eq!(shell.clear_runtime_overrides(), Some(false), "hidden gaps");
+        assert_eq!(shell.clear_runtime_overrides(), None, "all cleared");
+    }
+}

@@ -234,7 +234,7 @@ impl ShellState {
         true
     }
 
-    pub(crate) fn clear_opacity_overrides(&mut self) -> bool {
+    pub(in crate::shell) fn clear_opacity_overrides(&mut self) -> bool {
         let changed = self
             .views
             .iter_mut()

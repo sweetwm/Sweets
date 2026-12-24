@@ -283,10 +283,10 @@ impl State {
             self.settle_overview_for_reload();
             self.reset_binding_mode(BindingModeReset::ConfigReload);
             self.backend.clear_input_overrides();
-            self.clear_stacking_overrides();
-            self.clear_opacity_overrides();
-            self.clear_gaps_overrides();
-            return Ok(ConfigApplyReport::default());
+            return Ok(ConfigApplyReport {
+                visible_override_reset: self.clear_runtime_overrides(),
+                ..Default::default()
+            });
         }
 
         // compiled before anything changes, installed only once nothing else can fail
@@ -452,9 +452,7 @@ impl State {
         self.input_state().cancel_tap_candidate();
         self.input_state().cancel_binding_hold();
         self.backend.clear_input_overrides();
-        self.clear_stacking_overrides();
-        self.clear_opacity_overrides();
-        self.clear_gaps_overrides();
+        let visible_override_reset = self.clear_runtime_overrides();
         if x11_primary_output_changed {
             self.replace_x11_primary_output(candidate.xwayland().primary_output());
         }
@@ -813,6 +811,7 @@ impl State {
             visible_layer_appearance_changed: layer_appearance_update.visible_changed,
             visible_blur_changed,
             visible_shadow_changed,
+            visible_override_reset,
             environment_changed,
             startup_changed,
             xwayland_restart_required,
@@ -898,6 +897,7 @@ struct ConfigApplyReport {
     visible_layer_appearance_changed: bool,
     visible_blur_changed: bool,
     visible_shadow_changed: bool,
+    visible_override_reset: bool,
     environment_changed: bool,
     startup_changed: bool,
     xwayland_restart_required: bool,
@@ -992,6 +992,7 @@ impl ConfigApplyReport {
             || self.visible_blur_changed
             || self.visible_shadow_changed
             || self.visible_animation_changed
+            || self.visible_override_reset
     }
 }
 
