@@ -147,7 +147,13 @@ impl State {
         self.clear_quit_confirmation();
         // An accepted reload re-arms only after leaving the currently occupied zone.
         self.seed_hot_corners();
-        self.clear_config_error();
+        if let Some(error) = self.active_config.shader_failure() {
+            let content = ConfigErrorBarContent::shader_error(error);
+            let notify = self.active_config.current().notify().clone();
+            self.keep_config_error(content, &notify);
+        } else {
+            self.clear_config_error();
+        }
         if report.bindings_changed {
             // an open list reads the committed set, which is only now current
             self.refresh_bindings_overlay_content();
@@ -286,8 +292,10 @@ impl State {
         // compiled before anything changes, installed only once nothing else can fail
         let shaders = (candidate.animation_shaders() != previous.animation_shaders())
             .then(|| {
-                self.backend
-                    .prepare_animation_shaders(candidate.animation_shaders())
+                self.backend.prepare_animation_shaders(
+                    candidate.animation_shaders(),
+                    previous.animation_shaders(),
+                )
             })
             .transpose()?;
 
@@ -724,7 +732,9 @@ impl State {
         self.replace_keyboard_track_layout(candidate.keyboard().track_layout());
         self.cancel_pending_shortcut_sequence();
         if let Some(prepared) = shaders {
-            self.backend.install_animation_shaders(prepared);
+            let failures = self.backend.install_animation_shaders(prepared);
+            self.active_config
+                .set_shader_failure(failures.into_iter().next());
         }
 
         Ok(ConfigApplyReport {

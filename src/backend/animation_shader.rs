@@ -7,6 +7,7 @@ use crate::rendering::animation_shader::{self, AnimationShaderError, CompiledAni
 pub(crate) struct PreparedAnimationShaders {
     shaders: sweets_config::AnimationShaders,
     compiled: Vec<(ErasedContextId, CompiledAnimationShaders)>,
+    failures: Vec<AnimationShaderError>,
 }
 
 impl Backend {
@@ -18,20 +19,25 @@ impl Backend {
         }
     }
 
-    /// compiles on every renderer and installs nothing, so a failure leaves
-    /// the running shaders untouched
+    /// compiles on every renderer and installs nothing, so a changed shader
+    /// that fails leaves the running shaders untouched
     pub(crate) fn prepare_animation_shaders(
         &mut self,
         shaders: &sweets_config::AnimationShaders,
+        accepted: &sweets_config::AnimationShaders,
     ) -> Result<PreparedAnimationShaders, AnimationShaderError> {
         let mut compiled = Vec::new();
+        let mut failures = Vec::new();
         let mut failure = None;
         self.for_each_renderer(|renderer, label| {
             if failure.is_some() {
                 return;
             }
-            match animation_shader::compile(renderer, shaders, label) {
-                Ok(programs) => compiled.push((renderer.context_id().erased(), programs)),
+            match animation_shader::compile(renderer, shaders, accepted, label) {
+                Ok((programs, errors)) => {
+                    compiled.push((renderer.context_id().erased(), programs));
+                    failures.extend(errors);
+                }
                 Err(error) => failure = Some(error),
             }
         });
@@ -40,12 +46,21 @@ impl Backend {
             None => Ok(PreparedAnimationShaders {
                 shaders: shaders.clone(),
                 compiled,
+                failures,
             }),
         }
     }
 
-    pub(crate) fn install_animation_shaders(&mut self, prepared: PreparedAnimationShaders) {
-        let PreparedAnimationShaders { shaders, compiled } = prepared;
+    /// returns the unchanged shaders that still do not compile
+    pub(crate) fn install_animation_shaders(
+        &mut self,
+        prepared: PreparedAnimationShaders,
+    ) -> Vec<AnimationShaderError> {
+        let PreparedAnimationShaders {
+            shaders,
+            compiled,
+            failures,
+        } = prepared;
         self.for_each_renderer(|renderer, _| {
             let context = renderer.context_id().erased();
             let programs = compiled
@@ -58,6 +73,7 @@ impl Backend {
         if let Self::Native(backend) = self {
             backend.set_animation_shaders(&shaders);
         }
+        failures
     }
 
     /// startup: each renderer compiles alone, and one that fails draws a fade

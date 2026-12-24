@@ -36,10 +36,9 @@ impl DesktopState {
                     && entry
                         .pending
                         .as_ref()
-                        .map_or_else(
-                            || entry.definition.as_ref(),
-                            |pending| Some(&pending.definition),
-                        )
+                        .map_or(entry.definition.as_ref(), |pending| {
+                            Some(&pending.definition)
+                        })
                         .is_some_and(|definition| definition.matcher().matches(identity))
             })
             .map(|(index, _)| index)

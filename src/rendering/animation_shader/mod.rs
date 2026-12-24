@@ -42,15 +42,9 @@ pub(crate) struct CompiledAnimationShaders {
 
 #[derive(Debug)]
 pub(crate) struct AnimationShaderError {
-    family: &'static str,
-    renderer: String,
-    path: std::path::PathBuf,
-}
-
-impl AnimationShaderError {
-    pub(crate) fn path(&self) -> &std::path::Path {
-        &self.path
-    }
+    pub(crate) family: &'static str,
+    pub(crate) renderer: String,
+    pub(crate) path: std::path::PathBuf,
 }
 
 impl fmt::Display for AnimationShaderError {
@@ -65,26 +59,33 @@ impl fmt::Display for AnimationShaderError {
 
 impl std::error::Error for AnimationShaderError {}
 
-/// compiles every configured shader for one renderer, installing nothing
+/// compiles every configured shader for one renderer, installing nothing. A
+/// family the reload leaves as it was in `accepted` cannot reject it, so its
+/// failure is returned beside the programs
 pub(crate) fn compile(
     renderer: &mut GlesRenderer,
     shaders: &sweets_config::AnimationShaders,
+    accepted: &sweets_config::AnimationShaders,
     renderer_name: &str,
-) -> Result<CompiledAnimationShaders, AnimationShaderError> {
-    Ok(CompiledAnimationShaders {
-        window_open: compile_family(
-            renderer,
-            shaders.window_open(),
-            "window_open",
-            renderer_name,
-        )?,
-        window_close: compile_family(
-            renderer,
+) -> Result<(CompiledAnimationShaders, Vec<AnimationShaderError>), AnimationShaderError> {
+    let mut failures = Vec::new();
+    let mut family =
+        |shader, accepted, name| match compile_family(renderer, shader, name, renderer_name) {
+            Err(error) if shader == accepted => {
+                failures.push(error);
+                Ok(None)
+            }
+            outcome => outcome,
+        };
+    let compiled = CompiledAnimationShaders {
+        window_open: family(shaders.window_open(), accepted.window_open(), "window_open")?,
+        window_close: family(
             shaders.window_close(),
+            accepted.window_close(),
             "window_close",
-            renderer_name,
         )?,
-    })
+    };
+    Ok((compiled, failures))
 }
 
 /// compiles each family on its own, so one that fails draws a fade and the

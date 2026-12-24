@@ -897,125 +897,6 @@ impl ModeTrie {
     }
 }
 
-#[cfg(test)]
-mod extra_modifier_tests {
-    use std::{path::Path, time::Instant};
-
-    use smithay::{
-        backend::input::{KeyState, Keycode},
-        input::keyboard::{FilterResult, keysyms as key},
-    };
-    use sweets_config::BindingModifiers;
-
-    use super::{Action, ShortcutEvent, ShortcutState};
-
-    fn press(
-        source: &str,
-        modifiers: BindingModifiers,
-        code: u32,
-        symbol: u32,
-        inhibited: bool,
-        locked: bool,
-    ) -> FilterResult<Option<Action>> {
-        let config =
-            sweets_config::load_source(Path::new("/test/extra-modifiers.lua"), source.as_bytes())
-                .expect("valid binding configuration");
-        let mut shortcuts = ShortcutState::new(&config);
-        match shortcuts.filter_event(
-            ShortcutEvent {
-                keycode: Keycode::new(code),
-                state: KeyState::Pressed,
-                modifiers: Some(modifiers),
-                keysym: Some(symbol),
-                current_keysym: Some(symbol),
-                virtual_terminal: None,
-                locked,
-            },
-            inhibited,
-            Instant::now(),
-        ) {
-            FilterResult::Forward => FilterResult::Forward,
-            FilterResult::Intercept(action) => {
-                FilterResult::Intercept(action.map(|action| action.action))
-            }
-        }
-    }
-
-    #[test]
-    fn media_binding_accepts_each_extra_modifier() {
-        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
-        for held in [
-            BindingModifiers::new(false, true, false, false),
-            BindingModifiers::new(true, false, false, false),
-            BindingModifiers::new(false, false, true, false),
-            BindingModifiers::new(false, false, false, true),
-            BindingModifiers::with_levels(false, false, false, false, true, false),
-        ] {
-            assert!(
-                matches!(
-                    press(source, held, 121, key::KEY_XF86AudioMute, false, false),
-                    FilterResult::Intercept(Some(Action::Close))
-                ),
-                "modifier {held:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn exact_symbol_wins_over_permissive_physical_key() {
-        let source = r#"
-            sweets.bind("code:121", "close", { allow_extra_modifiers = true })
-            sweets.bind("Shift+XF86AudioMute", "reload")
-        "#;
-        assert!(matches!(
-            press(
-                source,
-                BindingModifiers::new(false, true, false, false),
-                121,
-                key::KEY_XF86AudioMute,
-                false,
-                false
-            ),
-            FilterResult::Intercept(Some(Action::ReloadConfig))
-        ));
-    }
-
-    #[test]
-    fn physical_fallback_survives_keysym_translation() {
-        let source = r#"sweets.bind("code:121", "close", { allow_extra_modifiers = true })"#;
-        assert!(matches!(
-            press(
-                source,
-                BindingModifiers::new(false, true, false, false),
-                121,
-                key::KEY_F8,
-                false,
-                false
-            ),
-            FilterResult::Intercept(Some(Action::Close))
-        ));
-    }
-
-    #[test]
-    fn permissive_match_keeps_inhibition_and_lock_gates() {
-        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
-        let shift = BindingModifiers::new(false, true, false, false);
-        for (inhibited, locked) in [(true, false), (false, true)] {
-            assert!(matches!(
-                press(
-                    source,
-                    shift,
-                    121,
-                    key::KEY_XF86AudioMute,
-                    inhibited,
-                    locked
-                ),
-                FilterResult::Forward
-            ));
-        }
-    }
-}
-
 impl ShortcutState {
     pub(super) fn scroll_is_bound(
         &self,
@@ -4086,5 +3967,124 @@ mod repeat_tests {
             ),
             Some(ButtonMatch::Action(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod extra_modifier_tests {
+    use std::{path::Path, time::Instant};
+
+    use smithay::{
+        backend::input::{KeyState, Keycode},
+        input::keyboard::{FilterResult, keysyms as key},
+    };
+    use sweets_config::BindingModifiers;
+
+    use super::{Action, ShortcutEvent, ShortcutState};
+
+    fn press(
+        source: &str,
+        modifiers: BindingModifiers,
+        code: u32,
+        symbol: u32,
+        inhibited: bool,
+        locked: bool,
+    ) -> FilterResult<Option<Action>> {
+        let config =
+            sweets_config::load_source(Path::new("/test/extra-modifiers.lua"), source.as_bytes())
+                .expect("valid binding configuration");
+        let mut shortcuts = ShortcutState::new(&config);
+        match shortcuts.filter_event(
+            ShortcutEvent {
+                keycode: Keycode::new(code),
+                state: KeyState::Pressed,
+                modifiers: Some(modifiers),
+                keysym: Some(symbol),
+                current_keysym: Some(symbol),
+                virtual_terminal: None,
+                locked,
+            },
+            inhibited,
+            Instant::now(),
+        ) {
+            FilterResult::Forward => FilterResult::Forward,
+            FilterResult::Intercept(action) => {
+                FilterResult::Intercept(action.map(|action| action.action))
+            }
+        }
+    }
+
+    #[test]
+    fn media_binding_accepts_each_extra_modifier() {
+        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
+        for held in [
+            BindingModifiers::new(false, true, false, false),
+            BindingModifiers::new(true, false, false, false),
+            BindingModifiers::new(false, false, true, false),
+            BindingModifiers::new(false, false, false, true),
+            BindingModifiers::with_levels(false, false, false, false, true, false),
+        ] {
+            assert!(
+                matches!(
+                    press(source, held, 121, key::KEY_XF86AudioMute, false, false),
+                    FilterResult::Intercept(Some(Action::Close))
+                ),
+                "modifier {held:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn exact_symbol_wins_over_permissive_physical_key() {
+        let source = r#"
+            sweets.bind("code:121", "close", { allow_extra_modifiers = true })
+            sweets.bind("Shift+XF86AudioMute", "reload")
+        "#;
+        assert!(matches!(
+            press(
+                source,
+                BindingModifiers::new(false, true, false, false),
+                121,
+                key::KEY_XF86AudioMute,
+                false,
+                false
+            ),
+            FilterResult::Intercept(Some(Action::ReloadConfig))
+        ));
+    }
+
+    #[test]
+    fn physical_fallback_survives_keysym_translation() {
+        let source = r#"sweets.bind("code:121", "close", { allow_extra_modifiers = true })"#;
+        assert!(matches!(
+            press(
+                source,
+                BindingModifiers::new(false, true, false, false),
+                121,
+                key::KEY_F8,
+                false,
+                false
+            ),
+            FilterResult::Intercept(Some(Action::Close))
+        ));
+    }
+
+    #[test]
+    fn permissive_match_keeps_inhibition_and_lock_gates() {
+        let source = r#"sweets.bind("XF86AudioMute", "close", { allow_extra_modifiers = true })"#;
+        let shift = BindingModifiers::new(false, true, false, false);
+        for (inhibited, locked) in [(true, false), (false, true)] {
+            assert!(matches!(
+                press(
+                    source,
+                    shift,
+                    121,
+                    key::KEY_XF86AudioMute,
+                    inhibited,
+                    locked
+                ),
+                FilterResult::Forward
+            ));
+        }
     }
 }
