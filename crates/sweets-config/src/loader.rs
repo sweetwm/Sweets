@@ -1,5 +1,5 @@
 use std::{
-    env, fs, io,
+    env,
     path::{Path, PathBuf},
 };
 
@@ -173,7 +173,7 @@ pub fn load_explicit_attempt_for(
     backend: ConfigBackend,
 ) -> Result<ConfigLoadAttempt, ConfigError> {
     let path = absolute_path(path.as_ref())?;
-    let evaluation = lua::evaluate_files(&[FileRoot::User(&path)], backend);
+    let evaluation = lua::evaluate_files(&[FileRoot::Explicit(&path)], backend);
     let mut watch_paths = vec![path.clone()];
     for source in evaluation.graph.watch_paths() {
         push_unique(&mut watch_paths, source);
@@ -234,26 +234,17 @@ fn load_paths_attempt(
     backend: ConfigBackend,
 ) -> ConfigLoadAttempt {
     let mut watch_paths = watch_paths(&user_path, system_path.as_deref());
-    let (system, user) = match (
-        existing_source(system_path.as_deref()),
-        existing_source(Some(&user_path)),
-    ) {
-        (Ok(system), Ok(user)) => (system, user),
-        (Err(error), _) | (_, Err(error)) => {
-            return failed_attempt(watch_paths, ConfigSourceGraph::default(), error);
-        }
-    };
     let managed_path = user_path.with_file_name("managed.lua");
     let mut roots = Vec::with_capacity(3);
-    roots.extend(system.map(FileRoot::Installed));
+    roots.extend(system_path.as_deref().map(FileRoot::Installed));
     roots.push(FileRoot::Managed {
         live: &managed_path,
         candidate: managed_candidate.as_deref(),
     });
-    roots.extend(user.map(FileRoot::User));
+    roots.push(FileRoot::User(&user_path));
     let evaluation = lua::evaluate_files(&roots, backend);
     for path in evaluation
-        .managed_watch_paths
+        .root_watch_paths
         .into_iter()
         .chain(evaluation.graph.watch_paths())
     {
@@ -265,8 +256,15 @@ fn load_paths_attempt(
             (user_path.clone(), ConfigOrigin::MissingDefaults)
         } else {
             // only the installed or user root can configure relative assets
-            let path = user
-                .or(system)
+            let loaded = |path: &&Path| {
+                graph
+                    .sources()
+                    .iter()
+                    .any(|source| source.observed() == *path && source.canonical().is_some())
+            };
+            let path = Some(user_path.as_path())
+                .filter(loaded)
+                .or(system_path.as_deref().filter(loaded))
                 .map(Path::to_owned)
                 .unwrap_or_else(|| managed_candidate.unwrap_or(managed_path));
             (path, ConfigOrigin::File)
@@ -294,31 +292,6 @@ fn watch_paths(user_path: &Path, system_path: Option<&Path>) -> Vec<PathBuf> {
     }
     push_unique(&mut paths, user_path.with_file_name("managed.lua"));
     paths
-}
-
-fn existing_source(path: Option<&Path>) -> Result<Option<&Path>, ConfigError> {
-    let Some(path) = path else { return Ok(None) };
-    match fs::metadata(path) {
-        Ok(_) => Ok(Some(path)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(ConfigError::new(
-            ConfigErrorKind::Read,
-            Some(path.to_path_buf()),
-            error,
-        )),
-    }
-}
-
-fn failed_attempt(
-    watch_paths: Vec<PathBuf>,
-    source_graph: ConfigSourceGraph,
-    error: ConfigError,
-) -> ConfigLoadAttempt {
-    ConfigLoadAttempt {
-        outcome: Err(error),
-        watch_paths,
-        source_graph,
-    }
 }
 
 fn absolute_path(path: &Path) -> Result<PathBuf, ConfigError> {
@@ -800,6 +773,38 @@ mod tests {
                 .channels(),
             [0x12, 0x34, 0x56, 255]
         );
+    }
+
+    #[test]
+    fn a_dangling_user_link_keeps_its_target_watched() {
+        let directory = test_directory();
+        let user_path = directory.join("user.lua");
+        let system_path = directory.join("system.lua");
+        std::fs::create_dir(directory.join("dotfiles"))
+            .unwrap_or_else(|error| panic!("failed to create link target directory: {error}"));
+        let target = directory.join("dotfiles/sweets.lua");
+        std::os::unix::fs::symlink(&target, &user_path)
+            .unwrap_or_else(|error| panic!("failed to link test config: {error}"));
+
+        // with and without an installed layer, which decides whether any Lua runs
+        for installed in [false, true] {
+            if installed {
+                std::fs::write(&system_path, b"")
+                    .unwrap_or_else(|error| panic!("failed to write test config: {error}"));
+            }
+            let loaded = load_paths(user_path.clone(), Some(system_path.clone()))
+                .unwrap_or_else(|error| panic!("a dangling user link is absent: {error}"));
+            assert_eq!(loaded.origin() == ConfigOrigin::File, installed);
+            assert!(loaded.watch_paths().contains(&target));
+
+            // the watcher asks this once its watches are live
+            assert!(loaded.source_graph().verify_unchanged().is_ok());
+            std::fs::write(&target, b"")
+                .unwrap_or_else(|error| panic!("failed to write link target: {error}"));
+            assert!(loaded.source_graph().verify_unchanged().is_err());
+            std::fs::remove_file(&target)
+                .unwrap_or_else(|error| panic!("failed to remove link target: {error}"));
+        }
     }
 
     #[test]

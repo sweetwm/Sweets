@@ -12,7 +12,10 @@ use std::{
 
 use crate::{
     ConfigSourceGraph,
-    source::{CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT},
+    source::{
+        CONFIG_INCLUDE_DEPTH_LIMIT, CONFIG_SOURCE_AGGREGATE_BYTES, CONFIG_SOURCE_FILE_LIMIT,
+        push_unique,
+    },
 };
 
 use self::path::{PathStamp, SourceStamp, absolute_lexical, validate_relative};
@@ -25,7 +28,7 @@ pub(crate) struct SourceLoader {
     stack: Vec<SourceFrame>,
     loaded: HashSet<PathBuf>,
     managed_roots: Vec<PathBuf>,
-    managed_watch_paths: Vec<PathBuf>,
+    root_watch_paths: Vec<PathBuf>,
     aggregate_bytes: u64,
     failure_path: Option<PathBuf>,
     source_limit_failure: bool,
@@ -48,11 +51,26 @@ impl SourceLoader {
             stack: Vec::new(),
             loaded: HashSet::new(),
             managed_roots: Vec::new(),
-            managed_watch_paths: Vec::new(),
+            root_watch_paths: Vec::new(),
             aggregate_bytes: 0,
             failure_path: None,
             source_limit_failure: false,
         }
+    }
+
+    /// reports whether a standard root exists and watches its link targets even when it does not
+    pub(crate) fn observe_root(&mut self, path: &Path) -> Result<bool, String> {
+        let stamp = PathStamp::read(path)?;
+        for dependency in &stamp.dependencies {
+            push_unique(&mut self.root_watch_paths, dependency.clone());
+        }
+        let present = stamp.present;
+        self.record_path(stamp)?;
+        Ok(present)
+    }
+
+    pub(crate) fn root_watch_paths(&self) -> &[PathBuf] {
+        &self.root_watch_paths
     }
 
     pub(crate) fn enter_root(&mut self, path: &Path) -> Result<SourceFile, String> {
