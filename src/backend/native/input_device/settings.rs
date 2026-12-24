@@ -264,15 +264,16 @@ impl NativeInputDevice {
         choice: Choice<T>,
         set: impl FnOnce(&mut Device, T) -> DeviceConfigResult,
     ) {
-        let target = configured.or(choice.default);
-        match target.filter(|target| choice.available.contains(target)) {
-            Some(target) => {
-                self.supported_settings.push(property);
-                self.apply_value(property, choice.current, Some(target), |device, value| {
-                    value.map_or(Ok(()), |value| set(device, value))
-                });
-            }
-            None => self.unsupported_if_configured(property, configured),
+        let target = choice.target(configured);
+        if configured.is_some() && target != configured {
+            self.unsupported_if_configured(property, configured);
+        } else if target.is_some() {
+            self.supported_settings.push(property);
+        }
+        if let Some(target) = target {
+            self.apply_value(property, choice.current, Some(target), |device, value| {
+                value.map_or(Ok(()), |value| set(device, value))
+            });
         }
     }
 
@@ -351,4 +352,43 @@ struct Choice<T> {
     default: Option<T>,
     available: Vec<T>,
     current: Option<T>,
+}
+
+impl<T: Copy + PartialEq> Choice<T> {
+    /// the configured value if the device offers it, otherwise the device default
+    fn target(&self, configured: Option<T>) -> Option<T> {
+        [configured, self.default]
+            .into_iter()
+            .flatten()
+            .find(|value| self.available.contains(value))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Choice, LibinputScrollMethod as Method};
+
+    #[test]
+    fn an_unsupported_choice_falls_back_to_the_device_default() {
+        let touchpad = Choice {
+            default: Some(Method::TwoFinger),
+            available: vec![Method::TwoFinger, Method::Edge, Method::NoScroll],
+            // an earlier configuration's override, which must not decide anything
+            current: Some(Method::NoScroll),
+        };
+        assert_eq!(touchpad.target(Some(Method::Edge)), Some(Method::Edge));
+        assert_eq!(touchpad.target(None), Some(Method::TwoFinger));
+        assert_eq!(
+            touchpad.target(Some(Method::OnButtonDown)),
+            Some(Method::TwoFinger)
+        );
+
+        let without_choice = Choice {
+            default: None,
+            available: Vec::new(),
+            current: None,
+        };
+        assert_eq!(without_choice.target(Some(Method::Edge)), None);
+        assert_eq!(without_choice.target(None), None);
+    }
 }
