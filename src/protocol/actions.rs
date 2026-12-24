@@ -25,11 +25,15 @@ impl State {
         changed
     }
 
-    /// a valid reload clears runtime opacity requests even when the file is unchanged
-    pub(crate) fn clear_opacity_overrides(&mut self) -> bool {
-        let changed = self.shell.clear_opacity_overrides();
-        self.redraw_requested |= changed;
-        changed
+    /// a valid reload clears runtime overrides even when the file is unchanged;
+    /// returns whether that changed a shown window
+    pub(crate) fn clear_runtime_overrides(&mut self) -> bool {
+        let Some(visible_changed) = self.shell.clear_runtime_overrides() else {
+            return false;
+        };
+        self.repair_pointer();
+        self.redraw_requested = true;
+        visible_changed
     }
 
     pub(crate) fn close_focused_window(&mut self) -> CloseOutcome {
@@ -792,24 +796,6 @@ impl State {
             self.repair_pointer();
             self.redraw_requested = true;
         }
-    }
-
-    pub(crate) fn clear_stacking_overrides(&mut self) -> bool {
-        let changed = self.shell.clear_stacking_overrides();
-        if changed {
-            self.repair_pointer();
-            self.redraw_requested = true;
-        }
-        changed
-    }
-
-    pub(crate) fn clear_gaps_overrides(&mut self) -> bool {
-        let changed = self.shell.clear_gaps_overrides();
-        if changed {
-            self.repair_pointer();
-            self.redraw_requested = true;
-        }
-        changed
     }
 
     pub(crate) fn selected_output_name(&self) -> Option<&str> {
