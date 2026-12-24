@@ -411,7 +411,7 @@ impl State {
             self.capture_output_presentation();
             let result = self.backend.apply_monitor_rules(candidate.monitor_rules());
             self.sync_retired_gamma_controls();
-            let changed = result?;
+            let changed = result.inspect_err(|_| self.reconcile_runtime_outputs())?;
             // inert once a selection exists, so this only matters when a
             // reload lands before the first output is chosen
             let startup = self.backend.startup_focus_output(candidate.monitor_rules());

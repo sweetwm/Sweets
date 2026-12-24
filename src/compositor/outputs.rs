@@ -122,19 +122,24 @@ impl State {
         self.sync_retired_gamma_controls();
         if matches!(result, Ok(false)) {
             self.release_idle_output_presentation();
+            self.sync_output_administration();
         } else {
-            let workspace_rules = self.active_config.current().workspace_rules().to_vec();
-            let display = self.display_handle.clone();
-            let outputs = self.backend.outputs();
-            let power_states = self.backend.output_power_states();
-            let dma_configs = self.backend.capture_dma_configs();
-            self.sync_outputs_with_workspace_rules(&display, outputs, &workspace_rules);
-            self.sync_output_power_modes(&power_states);
-            self.update_capture_dma_configs(dma_configs);
-            self.capture_engine.invalidate();
+            self.reconcile_runtime_outputs();
         }
-        self.sync_output_administration();
         result
+    }
+
+    pub(super) fn reconcile_runtime_outputs(&mut self) {
+        let workspace_rules = self.active_config.current().workspace_rules().to_vec();
+        let display = self.display_handle.clone();
+        let outputs = self.backend.outputs();
+        let power_states = self.backend.output_power_states();
+        let dma_configs = self.backend.capture_dma_configs();
+        self.sync_outputs_with_workspace_rules(&display, outputs, &workspace_rules);
+        self.sync_output_power_modes(&power_states);
+        self.update_capture_dma_configs(dma_configs);
+        self.capture_engine.invalidate();
+        self.sync_output_administration();
     }
 
     pub(super) fn process_output_management_requests(&mut self) {
