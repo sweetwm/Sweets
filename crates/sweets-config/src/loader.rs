@@ -1288,6 +1288,70 @@ mod tests {
     }
 
     #[test]
+    fn an_installed_mode_opt_out_survives_a_user_withdrawing_the_shared_key() {
+        let directory = test_directory();
+        let system = directory.join("system.lua");
+        let user = directory.join("user.lua");
+        let load = |opt_out: &str, layer: &str| {
+            std::fs::write(
+                &system,
+                format!(
+                    r#"
+                    sweets.bind("F6", "close", {{ all_modes = true }})
+                    sweets.bind("F8", "close")
+                    sweets.mode("quiet", function()
+                        sweets.unbind("{opt_out}")
+                        sweets.bind("Escape", "mode", "default")
+                    end)
+                    "#
+                ),
+            )
+            .expect("write installed mode");
+            std::fs::write(&user, layer).expect("write user layer");
+            load_paths(user.clone(), Some(system.clone()))
+        };
+        let binds_f6 = |bindings: &[crate::Binding]| {
+            bindings.iter().any(|binding| {
+                matches!(binding.sequence(), [crate::BindingTrigger::Key(key)]
+                    if key.parts().1 == xkbcommon::xkb::keysyms::KEY_F6)
+            })
+        };
+
+        for (layer, kept) in [
+            (r#"sweets.unbind("F6")"#, false),
+            (r#"sweets.bind("F6", "minimize")"#, true),
+        ] {
+            let loaded = load("F6", layer).expect("the installed opt-out was valid");
+            assert_eq!(binds_f6(loaded.config().bindings()), kept, "{layer}");
+            let mode = &loaded.config().binding_modes()[0];
+            assert!(!binds_f6(mode.bindings()), "{layer}");
+        }
+
+        for (opt_out, layer) in [
+            // never declared, and declared but never shared
+            ("F9", r#"sweets.unbind("F6")"#),
+            ("F8", r#"sweets.unbind("F8")"#),
+            // this layer already withdrew the key, so its own opt-out has no target
+            (
+                "F6",
+                r#"
+                sweets.unbind("F6")
+                sweets.mode("own", function()
+                    sweets.unbind("F6")
+                    sweets.bind("Escape", "mode", "default")
+                end)
+                "#,
+            ),
+        ] {
+            let error = load(opt_out, layer).expect_err("a stray unbind must be rejected");
+            assert!(
+                error.to_string().contains("cannot unbind inactive trigger"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
     fn included_singletons_follow_installed_and_user_layer_boundaries() {
         let directory = test_directory();
         let user_path = directory.join("user.lua");
