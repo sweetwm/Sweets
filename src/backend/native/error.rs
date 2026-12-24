@@ -163,94 +163,6 @@ impl ScanoutError {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{NativeBackendError, ScanoutError};
-    use smithay::{
-        backend::drm::{DrmError, compositor::FrameError},
-        reexports::drm::control::from_u32,
-    };
-    use std::{error::Error, fmt, io};
-
-    #[test]
-    fn rejected_modeset_is_specific_to_a_queued_atomic_test() {
-        let failed_test = || {
-            let crtc = from_u32(63).expect("valid CRTC handle");
-            Box::new(FrameError::<io::Error, io::Error, io::Error>::DrmError(
-                DrmError::TestFailed(crtc),
-            ))
-        };
-        for (source, expected) in [
-            (ScanoutError::Queue(failed_test()), Some("HDMI-A-2")),
-            (ScanoutError::Render(failed_test()), None),
-            (
-                ScanoutError::Queue(Box::new(io::Error::from_raw_os_error(22))),
-                None,
-            ),
-        ] {
-            let error = NativeBackendError::RenderOutput {
-                output: "HDMI-A-2".into(),
-                source,
-            };
-            assert_eq!(error.rejected_modeset_output(), expected);
-        }
-    }
-
-    #[derive(Debug)]
-    struct WrappedIo(io::Error);
-
-    impl fmt::Display for WrappedIo {
-        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            self.0.fmt(formatter)
-        }
-    }
-
-    impl Error for WrappedIo {
-        fn source(&self) -> Option<&(dyn Error + 'static)> {
-            Some(&self.0)
-        }
-    }
-
-    #[test]
-    fn classifies_revoked_drm_access_as_a_session_transition() {
-        let revoked =
-            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::PermissionDenied)));
-        let paused = ScanoutError::Reset(DrmError::DeviceInactive);
-        let unrelated = ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::BrokenPipe)));
-
-        assert!(revoked.is_session_access_loss());
-        assert!(paused.is_session_access_loss());
-        assert!(!unrelated.is_session_access_loss());
-    }
-
-    #[test]
-    fn classifies_busy_queue_failures_as_transient() {
-        let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
-            io::ErrorKind::WouldBlock,
-        ))));
-        // the errno a real i915 page flip returned after an output rebuild.
-        let busy = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from_raw_os_error(16))));
-        assert!(busy.is_transient_queue_failure());
-        let interrupted =
-            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::Interrupted)));
-        let render_would_block =
-            ScanoutError::Render(Box::new(io::Error::from(io::ErrorKind::WouldBlock)));
-
-        assert!(would_block.is_transient_queue_failure());
-        assert!(!interrupted.is_transient_queue_failure());
-        assert!(!render_would_block.is_transient_queue_failure());
-    }
-
-    #[test]
-    fn retries_out_of_memory_only_for_page_flip_queue_failures() {
-        let errno = rustix::io::Errno::NOMEM.raw_os_error();
-        let out_of_memory = || Box::new(WrappedIo(io::Error::from_raw_os_error(errno)));
-
-        assert!(ScanoutError::Queue(out_of_memory()).is_transient_queue_failure());
-        assert!(!ScanoutError::Render(out_of_memory()).is_transient_queue_failure());
-    }
-}
-
 #[derive(Debug)]
 pub(crate) enum NativeBackendError {
     Session(libseat::Error),
@@ -470,5 +382,93 @@ impl From<OutputConfigError> for NativeBackendError {
 impl From<OutputPlacementError> for NativeBackendError {
     fn from(error: OutputPlacementError) -> Self {
         Self::OutputPlacement(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NativeBackendError, ScanoutError};
+    use smithay::{
+        backend::drm::{DrmError, compositor::FrameError},
+        reexports::drm::control::from_u32,
+    };
+    use std::{error::Error, fmt, io};
+
+    #[test]
+    fn rejected_modeset_is_specific_to_a_queued_atomic_test() {
+        let failed_test = || {
+            let crtc = from_u32(63).expect("valid CRTC handle");
+            Box::new(FrameError::<io::Error, io::Error, io::Error>::DrmError(
+                DrmError::TestFailed(crtc),
+            ))
+        };
+        for (source, expected) in [
+            (ScanoutError::Queue(failed_test()), Some("HDMI-A-2")),
+            (ScanoutError::Render(failed_test()), None),
+            (
+                ScanoutError::Queue(Box::new(io::Error::from_raw_os_error(22))),
+                None,
+            ),
+        ] {
+            let error = NativeBackendError::RenderOutput {
+                output: "HDMI-A-2".into(),
+                source,
+            };
+            assert_eq!(error.rejected_modeset_output(), expected);
+        }
+    }
+
+    #[derive(Debug)]
+    struct WrappedIo(io::Error);
+
+    impl fmt::Display for WrappedIo {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            self.0.fmt(formatter)
+        }
+    }
+
+    impl Error for WrappedIo {
+        fn source(&self) -> Option<&(dyn Error + 'static)> {
+            Some(&self.0)
+        }
+    }
+
+    #[test]
+    fn classifies_revoked_drm_access_as_a_session_transition() {
+        let revoked =
+            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::PermissionDenied)));
+        let paused = ScanoutError::Reset(DrmError::DeviceInactive);
+        let unrelated = ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::BrokenPipe)));
+
+        assert!(revoked.is_session_access_loss());
+        assert!(paused.is_session_access_loss());
+        assert!(!unrelated.is_session_access_loss());
+    }
+
+    #[test]
+    fn classifies_busy_queue_failures_as_transient() {
+        let would_block = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from(
+            io::ErrorKind::WouldBlock,
+        ))));
+        // the errno a real i915 page flip returned after an output rebuild.
+        let busy = ScanoutError::Queue(Box::new(WrappedIo(io::Error::from_raw_os_error(16))));
+        assert!(busy.is_transient_queue_failure());
+        let interrupted =
+            ScanoutError::Queue(Box::new(io::Error::from(io::ErrorKind::Interrupted)));
+        let render_would_block =
+            ScanoutError::Render(Box::new(io::Error::from(io::ErrorKind::WouldBlock)));
+
+        assert!(would_block.is_transient_queue_failure());
+        assert!(!interrupted.is_transient_queue_failure());
+        assert!(!render_would_block.is_transient_queue_failure());
+    }
+
+    #[test]
+    fn retries_out_of_memory_only_for_page_flip_queue_failures() {
+        let errno = rustix::io::Errno::NOMEM.raw_os_error();
+        let out_of_memory = || Box::new(WrappedIo(io::Error::from_raw_os_error(errno)));
+
+        assert!(ScanoutError::Queue(out_of_memory()).is_transient_queue_failure());
+        assert!(!ScanoutError::Render(out_of_memory()).is_transient_queue_failure());
     }
 }

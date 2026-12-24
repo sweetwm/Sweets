@@ -973,58 +973,6 @@ impl Default for GeneralConfig {
     }
 }
 
-#[cfg(test)]
-mod lock_restart_tests {
-    use std::path::Path;
-
-    use super::WorkspaceShownElsewhere;
-
-    #[test]
-    fn workspace_shown_elsewhere_is_typed_and_defaults_to_select() {
-        let source = Path::new("/test/sweets.lua");
-        let default = crate::load_source(source, b"").expect("defaults");
-        assert_eq!(
-            default.general().workspace_shown_elsewhere(),
-            WorkspaceShownElsewhere::Select
-        );
-        let swap = crate::load_source(
-            source,
-            br#"sweets.general({ workspace_shown_elsewhere = "swap" })"#,
-        )
-        .expect("swap policy");
-        assert_eq!(
-            swap.general().workspace_shown_elsewhere(),
-            WorkspaceShownElsewhere::Swap
-        );
-        assert!(
-            crate::load_source(
-                source,
-                br#"sweets.general({ workspace_shown_elsewhere = "move" })"#,
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn lock_restart_accepts_only_bounded_direct_argv() {
-        let config = crate::load_source(
-            Path::new("/test/sweets.lua"),
-            br#"sweets.general({ lock_restart = { "swaylock", "--daemonize" } })"#,
-        )
-        .expect("direct argv should load");
-        let command = config.general().lock_restart().expect("restart command");
-        assert_eq!(command.program(), "swaylock");
-        assert_eq!(command.arguments(), &["--daemonize"]);
-
-        let error = crate::load_source(
-            Path::new("/test/sweets.lua"),
-            br#"sweets.general({ lock_restart = "swaylock" })"#,
-        )
-        .expect_err("shell strings must be rejected");
-        assert!(error.to_string().contains("direct argv table"));
-    }
-}
-
 /// relationship between numbered workspaces and monitors
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum WorkspaceMode {
@@ -1731,5 +1679,57 @@ impl Rgba {
     pub fn to_hex(self) -> String {
         let [red, green, blue, alpha] = self.channels;
         format!("#{red:02x}{green:02x}{blue:02x}{alpha:02x}")
+    }
+}
+
+#[cfg(test)]
+mod lock_restart_tests {
+    use std::path::Path;
+
+    use super::WorkspaceShownElsewhere;
+
+    #[test]
+    fn workspace_shown_elsewhere_is_typed_and_defaults_to_select() {
+        let source = Path::new("/test/sweets.lua");
+        let default = crate::load_source(source, b"").expect("defaults");
+        assert_eq!(
+            default.general().workspace_shown_elsewhere(),
+            WorkspaceShownElsewhere::Select
+        );
+        let swap = crate::load_source(
+            source,
+            br#"sweets.general({ workspace_shown_elsewhere = "swap" })"#,
+        )
+        .expect("swap policy");
+        assert_eq!(
+            swap.general().workspace_shown_elsewhere(),
+            WorkspaceShownElsewhere::Swap
+        );
+        assert!(
+            crate::load_source(
+                source,
+                br#"sweets.general({ workspace_shown_elsewhere = "move" })"#,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lock_restart_accepts_only_bounded_direct_argv() {
+        let config = crate::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.general({ lock_restart = { "swaylock", "--daemonize" } })"#,
+        )
+        .expect("direct argv should load");
+        let command = config.general().lock_restart().expect("restart command");
+        assert_eq!(command.program(), "swaylock");
+        assert_eq!(command.arguments(), &["--daemonize"]);
+
+        let error = crate::load_source(
+            Path::new("/test/sweets.lua"),
+            br#"sweets.general({ lock_restart = "swaylock" })"#,
+        )
+        .expect_err("shell strings must be rejected");
+        assert!(error.to_string().contains("direct argv table"));
     }
 }
