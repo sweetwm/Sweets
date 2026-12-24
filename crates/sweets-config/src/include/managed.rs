@@ -47,7 +47,8 @@ impl SourceLoader {
         let check = |error: std::io::Error| format!("cannot inspect managed settings: {error}");
         let metadata = std::fs::metadata(canonical).map_err(check)?;
         if !metadata.is_file() {
-            self.stamps
+            self.graph
+                .source_stamps
                 .push(SourceStamp::new(canonical.to_owned(), &metadata));
             return Ok(false);
         }
@@ -63,7 +64,8 @@ impl SourceLoader {
         file.take((MARKER.len() + 2) as u64)
             .read_to_end(&mut header)
             .map_err(check)?;
-        self.stamps
+        self.graph
+            .source_stamps
             .push(SourceStamp::new(canonical.to_owned(), &metadata));
         Ok(has_managed_marker(&header))
     }

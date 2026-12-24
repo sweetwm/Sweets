@@ -1,6 +1,6 @@
 pub(crate) mod lua;
 mod managed;
-mod path;
+pub(crate) mod path;
 
 use std::{
     collections::HashSet,
@@ -24,8 +24,6 @@ pub(crate) struct SourceLoader {
     graph: ConfigSourceGraph,
     stack: Vec<SourceFrame>,
     loaded: HashSet<PathBuf>,
-    stamps: Vec<SourceStamp>,
-    paths: Vec<PathStamp>,
     managed_roots: Vec<PathBuf>,
     managed_watch_paths: Vec<PathBuf>,
     aggregate_bytes: u64,
@@ -49,8 +47,6 @@ impl SourceLoader {
             graph: ConfigSourceGraph::default(),
             stack: Vec::new(),
             loaded: HashSet::new(),
-            stamps: Vec::new(),
-            paths: Vec::new(),
             managed_roots: Vec::new(),
             managed_watch_paths: Vec::new(),
             aggregate_bytes: 0,
@@ -160,40 +156,8 @@ impl SourceLoader {
         self.source_limit_failure
     }
 
-    pub(crate) fn verify_unchanged(&self) -> Result<(), String> {
-        for stamp in &self.paths {
-            let current = PathStamp::read(&stamp.observed).map_err(|error| {
-                format!(
-                    "configuration source changed during evaluation at {}: {error}",
-                    stamp.observed.display()
-                )
-            })?;
-            if current != *stamp {
-                return Err(format!(
-                    "configuration source changed during evaluation at {}; retry after saves settle",
-                    stamp.observed.display()
-                ));
-            }
-        }
-        for stamp in &self.stamps {
-            let metadata = fs::metadata(&stamp.path).map_err(|error| {
-                format!(
-                    "configuration source changed during evaluation at {}: {error}",
-                    stamp.path.display()
-                )
-            })?;
-            if !stamp.matches(&metadata) {
-                return Err(format!(
-                    "configuration source changed during evaluation at {}; retry after saves settle",
-                    stamp.path.display()
-                ));
-            }
-        }
-        Ok(())
-    }
-
-    pub(crate) fn graph(&self) -> ConfigSourceGraph {
-        self.graph.clone()
+    pub(crate) fn graph(&self) -> &ConfigSourceGraph {
+        &self.graph
     }
 
     fn resolve_source(
@@ -240,7 +204,8 @@ impl SourceLoader {
 
     fn record_path(&mut self, stamp: PathStamp) -> Result<(), String> {
         if let Some(previous) = self
-            .paths
+            .graph
+            .path_stamps
             .iter()
             .find(|path| path.observed == stamp.observed)
         {
@@ -252,7 +217,7 @@ impl SourceLoader {
                 );
             }
         } else {
-            self.paths.push(stamp);
+            self.graph.path_stamps.push(stamp);
         }
         Ok(())
     }
@@ -329,7 +294,8 @@ impl SourceLoader {
                 "configuration sources exceed the {CONFIG_SOURCE_AGGREGATE_BYTES}-byte aggregate limit"
             ));
         }
-        self.stamps
+        self.graph
+            .source_stamps
             .push(SourceStamp::new(canonical.clone(), &metadata));
         Ok(SourceFile { canonical, bytes })
     }

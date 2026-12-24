@@ -340,6 +340,7 @@ impl Runtime {
         let config_watcher = match ConfigWatcher::start(
             startup.watch_paths(),
             startup.retry_paths(),
+            startup.source_graph(),
         ) {
             Ok((watcher, events)) => {
                 event_loop

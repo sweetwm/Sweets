@@ -99,6 +99,10 @@ impl StartupConfig {
         &self.retry_paths
     }
 
+    pub(crate) fn source_graph(&self) -> &ConfigSourceGraph {
+        &self.source_graph
+    }
+
     pub(crate) fn error(&self) -> Option<&ConfigError> {
         self.error.as_ref()
     }
@@ -264,6 +268,14 @@ impl ActiveConfig {
             }
         }
         paths
+    }
+
+    pub(crate) fn latest_source_graph(&self) -> &ConfigSourceGraph {
+        if self.last_error.is_some() {
+            &self.failed_source_graph
+        } else {
+            &self.source_graph
+        }
     }
 
     pub(crate) fn ipc_reload_event(&self) -> sweets_ipc::ConfigEvent {

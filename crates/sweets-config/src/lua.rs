@@ -256,6 +256,7 @@ pub(crate) fn evaluate_files(
             if let Some(root) = roots.first() {
                 sources
                     .borrow()
+                    .graph()
                     .verify_unchanged()
                     .map_err(|error| source_error(root.path(), error))?;
             }
@@ -265,7 +266,7 @@ pub(crate) fn evaluate_files(
     let sources = sources.borrow();
     FileEvaluation {
         outcome,
-        graph: sources.graph(),
+        graph: sources.graph().clone(),
         managed_watch_paths: sources.managed_watch_paths().to_vec(),
     }
 }
@@ -346,6 +347,7 @@ fn evaluate_file_roots(
     }
     sources
         .borrow()
+        .graph()
         .verify_unchanged()
         .map_err(|error| source_error(first_path, error))?;
     let fallback = root_paths

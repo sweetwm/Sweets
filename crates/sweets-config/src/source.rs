@@ -1,4 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use crate::include::path::{PathStamp, SourceStamp};
 
 /// maximum unique source paths, including absent optional sources
 pub const CONFIG_SOURCE_FILE_LIMIT: usize = 32;
@@ -46,6 +51,8 @@ impl ConfigSource {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ConfigSourceGraph {
     sources: Vec<ConfigSource>,
+    pub(crate) path_stamps: Vec<PathStamp>,
+    pub(crate) source_stamps: Vec<SourceStamp>,
 }
 
 impl ConfigSourceGraph {
@@ -112,6 +119,32 @@ impl ConfigSourceGraph {
             .map(|source| source.observed.clone())
             .collect()
     }
+
+    /// compares recorded source observations with the filesystem without reading source contents.
+    pub fn verify_unchanged(&self) -> Result<(), String> {
+        for stamp in &self.path_stamps {
+            let current = PathStamp::read(&stamp.observed)
+                .map_err(|error| source_changed(&stamp.observed, &error))?;
+            if current != *stamp {
+                return Err(source_changed(&stamp.observed, "retry after saves settle"));
+            }
+        }
+        for stamp in &self.source_stamps {
+            let metadata = fs::metadata(&stamp.path)
+                .map_err(|error| source_changed(&stamp.path, &error.to_string()))?;
+            if !stamp.matches(&metadata) {
+                return Err(source_changed(&stamp.path, "retry after saves settle"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn source_changed(path: &Path, detail: &str) -> String {
+    format!(
+        "configuration source changed at {}: {detail}",
+        path.display()
+    )
 }
 
 pub(crate) fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
