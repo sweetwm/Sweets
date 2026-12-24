@@ -9,10 +9,12 @@ use crate::{
     WorkspaceLayoutOverride, WorkspaceRule,
     edges::edges_value,
     lua::{
-        Candidate, boolean_value, integer_value, master_count_value, master_percent_value,
-        master_position_value, schema_error, string_value, strip_direction_value,
+        Candidate, boolean_value, for_each_field, integer_value, master_count_value,
+        master_percent_value, master_position_value, schema_error, string_value,
+        strip_direction_value,
     },
     output::FRACTIONAL_SCALE_DENOMINATOR,
+    rule::lua::{table_value, validate_pair_shape},
     scrolling::lua::parse_override,
     style::lua::parse_section,
 };
@@ -91,7 +93,7 @@ fn parse_monitor(mut arguments: MultiValue) -> mlua::Result<MonitorRule> {
     let mut style = StyleOverride::default();
     let mut struts = None;
     let mut scrolling = crate::ScrollingOverride::default();
-    for_each_string_field(table, "monitor", |key, value| {
+    for_each_field(table, "monitor", |key, value| {
         if matches!(selector, MonitorSelector::Fallback)
             && matches!(key.as_str(), "position" | "enabled" | "focus_at_startup")
         {
@@ -206,7 +208,7 @@ pub(crate) fn parse_selector(value: Value) -> mlua::Result<MonitorSelector> {
     let mut make = None;
     let mut model = None;
     let mut serial = None;
-    for_each_string_field(table, "monitor description", |key, value| {
+    for_each_field(table, "monitor description", |key, value| {
         match key.as_str() {
             "make" => {
                 make = Some(string_value(value, "monitor make")?);
@@ -342,7 +344,7 @@ fn parse_workspace(mut arguments: MultiValue) -> mlua::Result<WorkspaceRule> {
     let mut layout = WorkspaceLayoutOverride::default();
     let mut open_as_floating = None;
     let mut style = StyleOverride::default();
-    for_each_string_field(table, "workspace", |key, value| match key.as_str() {
+    for_each_field(table, "workspace", |key, value| match key.as_str() {
         "name" => {
             let label = string_value(value, "workspace name")?;
             if label.trim().is_empty()
@@ -414,7 +416,7 @@ fn parse_position(value: Value) -> mlua::Result<MonitorPosition> {
     if table.raw_len() == 0 {
         return parse_relative_position(table);
     }
-    validate_pair_shape(&table, "monitor position")?;
+    validate_pair_shape(&table, "monitor position", "integers")?;
     let x = integer_value(
         table.raw_get::<Value>(1)?,
         "monitor position x",
@@ -433,7 +435,7 @@ fn parse_position(value: Value) -> mlua::Result<MonitorPosition> {
 fn parse_relative_position(table: Table) -> mlua::Result<MonitorPosition> {
     let mut placement = None;
     let mut align = MonitorAlignment::default();
-    for_each_string_field(table, "monitor position", |key, value| {
+    for_each_field(table, "monitor position", |key, value| {
         let direction = match key.as_str() {
             "left_of" => Direction::Left,
             "right_of" => Direction::Right,
@@ -481,33 +483,6 @@ fn parse_relative_position(table: Table) -> mlua::Result<MonitorPosition> {
     })
 }
 
-fn validate_pair_shape(table: &Table, field: &str) -> mlua::Result<()> {
-    if table.raw_len() != 2 {
-        return Err(schema_error(format!(
-            "{field} must contain exactly two integers"
-        )));
-    }
-    let mut fields = 0;
-    table.for_each::<Value, Value>(|key, _| {
-        fields += 1;
-        let Value::Integer(index) = key else {
-            return Err(schema_error(format!(
-                "{field} keys must be consecutive integers"
-            )));
-        };
-        if !(1..=2).contains(&index) {
-            return Err(schema_error(format!(
-                "{field} keys must be consecutive integers"
-            )));
-        }
-        Ok(())
-    })?;
-    if fields != 2 {
-        return Err(schema_error(format!("{field} must not contain holes")));
-    }
-    Ok(())
-}
-
 fn parse_mode(value: Value) -> mlua::Result<MonitorModeRequest> {
     if !matches!(value, Value::Table(_)) {
         return match string_value(value, "monitor mode")?.as_str() {
@@ -520,7 +495,7 @@ fn parse_mode(value: Value) -> mlua::Result<MonitorModeRequest> {
         };
     }
     let table = table_value(value, "monitor mode")?;
-    validate_pair_shape(&table, "monitor mode")?;
+    validate_pair_shape(&table, "monitor mode", "integers")?;
     let width = integer_value(
         table.raw_get::<Value>(1)?,
         "monitor mode width",
@@ -604,32 +579,4 @@ fn parse_transform(value: Value) -> mlua::Result<MonitorTransform> {
         "flipped-270" => Ok(MonitorTransform::Flipped270),
         _ => Err(schema_error(format!("unknown monitor transform `{value}`"))),
     }
-}
-
-fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
-    let Value::Table(table) = value else {
-        return Err(schema_error(format!(
-            "{field} must be a table, got {}",
-            value.type_name()
-        )));
-    };
-    Ok(table)
-}
-
-fn for_each_string_field(
-    table: Table,
-    section: &str,
-    mut visit: impl FnMut(String, Value) -> mlua::Result<()>,
-) -> mlua::Result<()> {
-    let mut fields = 0;
-    table.for_each::<Value, Value>(|key, value| {
-        fields += 1;
-        if fields > 32 {
-            return Err(schema_error(format!(
-                "{section} exceeds the 32-field limit"
-            )));
-        }
-        let key = string_value(key, &format!("{section} field name"))?;
-        visit(key, value)
-    })
 }

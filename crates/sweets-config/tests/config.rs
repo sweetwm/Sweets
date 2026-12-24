@@ -4651,3 +4651,40 @@ fn workspace_move_follow_rejects_unsupported_options() {
         assert!(error.to_string().contains(message), "{error}");
     }
 }
+
+#[test]
+fn monitors_and_rules_share_the_pair_check_and_keep_their_own_wording() {
+    for (declaration, field, entries) in [
+        (
+            r#"sweets.monitor("A", { position = PAIR })"#,
+            "monitor position",
+            "integers",
+        ),
+        (
+            r#"sweets.monitor("A", { mode = PAIR })"#,
+            "monitor mode",
+            "integers",
+        ),
+        (
+            r#"sweets.window_rule({ app_id = "a", floating = true, size = PAIR })"#,
+            "window rule size",
+            "values",
+        ),
+    ] {
+        let load = |pair: &str| {
+            sweets_config::load_source("pair.lua", declaration.replace("PAIR", pair).as_bytes())
+        };
+        load("{ 800, 600 }").expect("a plain pair is valid");
+        for (pair, problem) in [
+            ("{ 800 }", format!("must contain exactly two {entries}")),
+            ("{ nil, 600 }", "must not contain holes".to_owned()),
+            (
+                "{ 800, 600, x = 1 }",
+                "keys must be consecutive integers".to_owned(),
+            ),
+        ] {
+            let error = load(pair).expect_err(pair).to_string();
+            assert!(error.contains(&format!("{field} {problem}")), "{error}");
+        }
+    }
+}

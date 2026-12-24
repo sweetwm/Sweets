@@ -15,6 +15,7 @@ use crate::{
         Candidate, boolean_value, for_each_field, integer_value, number_value, schema_error,
         string_value,
     },
+    rule::lua::table_value,
 };
 
 pub(crate) fn install(
@@ -562,14 +563,4 @@ fn duration_value(value: Value, section: &str) -> mlua::Result<AnimationDuration
             AnimationDuration::MAX_MS
         ))
     })
-}
-
-fn table_value(value: Value, field: &str) -> mlua::Result<Table> {
-    let Value::Table(table) = value else {
-        return Err(schema_error(format!(
-            "{field} must be a table, got {}",
-            value.type_name()
-        )));
-    };
-    Ok(table)
 }
