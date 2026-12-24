@@ -4,7 +4,7 @@ use mlua::{Lua, Table, Value};
 
 use super::{
     ColumnWidth, ColumnWidthPresets, NarrowStrip, ScrollingConfig, ScrollingFocus,
-    ScrollingOverride, SingleColumn,
+    ScrollingOverride, SingleColumn, share_basis,
 };
 use crate::lua::{
     Candidate, boolean_value, for_each_field, number_value, schema_error, string_value,
@@ -50,28 +50,24 @@ fn parse(table: Table, config: &mut crate::Config) -> mlua::Result<()> {
         }
         "resize_step" => {
             let number = number_value(value, "scrolling.resize_step")?;
-            let basis = (number * f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).round();
-            let range = f64::from(ScrollingConfig::RESIZE_STEP_MIN)
-                ..=f64::from(ScrollingConfig::RESIZE_STEP_MAX);
-            if !number.is_finite() || !range.contains(&basis) {
-                return Err(schema_error(
-                    "scrolling.resize_step must be a share from 0.01 through 0.5",
-                ));
-            }
-            config.scrolling_mut().set_resize_step(basis as u16);
+            let basis = share_basis(
+                number,
+                ScrollingConfig::RESIZE_STEP_MIN,
+                ScrollingConfig::RESIZE_STEP_MAX,
+            )
+            .ok_or_else(|| {
+                schema_error("scrolling.resize_step must be a share from 0.01 through 0.5")
+            })?;
+            config.scrolling_mut().set_resize_step(basis);
             Ok(())
         }
         "follow_min_visible" => {
             let number = number_value(value, "scrolling.follow_min_visible")?;
-            let basis = (number * f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).round();
-            if !number.is_finite()
-                || !(0.0..=f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).contains(&basis)
-            {
-                return Err(schema_error(
-                    "scrolling.follow_min_visible must be a share from 0 through 1",
-                ));
-            }
-            config.scrolling_mut().set_follow_min_visible(basis as u16);
+            let basis =
+                share_basis(number, 0, ColumnWidth::PROPORTION_DENOMINATOR).ok_or_else(|| {
+                    schema_error("scrolling.follow_min_visible must be a share from 0 through 1")
+                })?;
+            config.scrolling_mut().set_follow_min_visible(basis);
             Ok(())
         }
         "drag_edge_scroll" => {
