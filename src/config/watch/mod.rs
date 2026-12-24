@@ -22,6 +22,8 @@ use nix::{
 };
 use tracing::{debug, info, warn};
 
+use sweets_config::ConfigSourceGraph;
+
 use self::targets::{FileStamps, WatchCoverage, WatchSet};
 
 const DEBOUNCE: Duration = Duration::from_millis(100);
@@ -69,6 +71,7 @@ impl WatchStatus {
 struct WatchTargets {
     paths: Vec<PathBuf>,
     retry_paths: Vec<PathBuf>,
+    source_graph: ConfigSourceGraph,
 }
 
 impl ConfigWatcher {
@@ -79,6 +82,7 @@ impl ConfigWatcher {
             targets: Arc::new(Mutex::new(WatchTargets {
                 paths: Vec::new(),
                 retry_paths: Vec::new(),
+                source_graph: ConfigSourceGraph::default(),
             })),
             status: Arc::new(WatchStatus::new()),
             thread: None,
@@ -88,6 +92,7 @@ impl ConfigWatcher {
     pub(crate) fn start(
         paths: &[PathBuf],
         retry_paths: &[PathBuf],
+        source_graph: &ConfigSourceGraph,
     ) -> io::Result<(Self, channel::Channel<ConfigWatchEvent>)> {
         let (stop_read, stop_write) = pipe2(OFlag::O_CLOEXEC | OFlag::O_NONBLOCK)?;
         let (events, event_rx) = channel::sync_channel(EVENT_CAPACITY);
@@ -95,6 +100,7 @@ impl ConfigWatcher {
         let targets = Arc::new(Mutex::new(WatchTargets {
             paths: paths.to_vec(),
             retry_paths: retry_paths.to_vec(),
+            source_graph: source_graph.clone(),
         }));
         let stopped = Arc::new(AtomicBool::new(false));
         let status = Arc::new(WatchStatus::new());
@@ -159,11 +165,20 @@ impl ConfigWatcher {
         }
     }
 
-    pub(crate) fn replace_paths(&self, paths: Vec<PathBuf>, retry_paths: Vec<PathBuf>) {
+    pub(crate) fn replace_paths(
+        &self,
+        paths: Vec<PathBuf>,
+        retry_paths: Vec<PathBuf>,
+        source_graph: &ConfigSourceGraph,
+    ) {
         if self.wake.is_none() {
             return;
         }
-        let next = WatchTargets { paths, retry_paths };
+        let next = WatchTargets {
+            paths,
+            retry_paths,
+            source_graph: source_graph.clone(),
+        };
         let mut targets = self
             .targets
             .lock()
@@ -219,6 +234,7 @@ fn watch_loop(
     let mut watcher = create_watch_set(&targets.paths, true);
     let mut debounce_deadline = None;
     let mut poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
+    retry_if_sources_changed(&targets, &events);
     status.publish(active_revision, watcher.as_ref());
     let _ = ready.send(());
 
@@ -228,7 +244,6 @@ fn watch_loop(
         fallback_poll_seconds = fallback_poll_interval(watcher.as_ref()).as_secs(),
         "watching Lua configuration for hot reload"
     );
-    retry_if_source_appeared(&targets, &events);
     loop {
         let timeout = next_timeout(debounce_deadline, poll_deadline);
         let (wake_ready, watch_ready, watch_fault, poll_failed) =
@@ -241,22 +256,25 @@ fn watch_loop(
             let next_revision = status.revision.load(Ordering::Acquire);
             if next_revision != active_revision {
                 active_revision = next_revision;
-                targets = shared_targets
+                let next = shared_targets
                     .lock()
                     .unwrap_or_else(|error| error.into_inner())
                     .clone();
-                stamps = FileStamps::read(&targets.paths);
-                watcher = create_watch_set(&targets.paths, true);
+                if next.paths != targets.paths || next.retry_paths != targets.retry_paths {
+                    stamps = FileStamps::read(&next.paths);
+                    watcher = create_watch_set(&next.paths, true);
+                    debounce_deadline = None;
+                    poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
+                    info!(
+                        paths = next.paths.len(),
+                        coverage = watch_coverage_name(watcher.as_ref()),
+                        fallback_poll_seconds = fallback_poll_interval(watcher.as_ref()).as_secs(),
+                        "updated Lua configuration source watches"
+                    );
+                }
+                targets = next;
+                retry_if_sources_changed(&targets, &events);
                 status.publish(active_revision, watcher.as_ref());
-                debounce_deadline = None;
-                poll_deadline = Instant::now() + fallback_poll_interval(watcher.as_ref());
-                info!(
-                    paths = targets.paths.len(),
-                    coverage = watch_coverage_name(watcher.as_ref()),
-                    fallback_poll_seconds = fallback_poll_interval(watcher.as_ref()).as_secs(),
-                    "updated Lua configuration source watches"
-                );
-                retry_if_source_appeared(&targets, &events);
             }
         }
         if poll_failed {
@@ -411,11 +429,15 @@ fn send_event(events: &channel::SyncSender<ConfigWatchEvent>, event: ConfigWatch
     }
 }
 
-fn retry_if_source_appeared(
+fn retry_if_sources_changed(
     targets: &WatchTargets,
     events: &channel::SyncSender<ConfigWatchEvent>,
 ) {
-    if targets
+    // The watcher must already be listening when we compare the evaluated sources.
+    if let Err(error) = targets.source_graph.verify_unchanged() {
+        debug!(%error, "configuration changed before source watches were ready");
+        send_event(events, ConfigWatchEvent::Filesystem);
+    } else if targets
         .retry_paths
         .iter()
         .any(|path| std::fs::metadata(path).is_ok())
@@ -427,6 +449,8 @@ fn retry_if_source_appeared(
 #[cfg(test)]
 mod tests {
     use std::{error::Error, fs, process, sync::mpsc, thread, time::SystemTime};
+
+    use sweets_config::{ConfigSourceGraph, load_explicit_attempt};
 
     use super::{
         COMPLETE_FALLBACK_POLL, ConfigWatchEvent, ConfigWatcher, DEBOUNCE, DEGRADED_FALLBACK_POLL,
@@ -475,7 +499,11 @@ mod tests {
         fs::create_dir(&directory)?;
         let path = directory.join("sweets.lua");
         fs::write(&path, "initial")?;
-        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&path), &[])?;
+        let (watcher, events) = ConfigWatcher::start(
+            std::slice::from_ref(&path),
+            &[],
+            &ConfigSourceGraph::default(),
+        )?;
 
         fs::write(&path, "first")?;
         fs::write(&path, "second")?;
@@ -517,13 +545,14 @@ mod tests {
         let root = directory.join("sweets.lua");
         let leaf = directory.join("rules.lua");
         fs::write(&root, "sweets.include(\"rules.lua\")")?;
-        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&root), &[])?;
+        let graph = ConfigSourceGraph::default();
+        let (watcher, events) = ConfigWatcher::start(std::slice::from_ref(&root), &[], &graph)?;
 
         fs::write(
             &leaf,
             "sweets.window_rule({ app_id = \"foot\", workspace = 2 })",
         )?;
-        watcher.replace_paths(vec![root, leaf.clone()], vec![leaf]);
+        watcher.replace_paths(vec![root, leaf.clone()], vec![leaf], &graph);
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let event = loop {
             match events.try_recv() {
@@ -538,6 +567,33 @@ mod tests {
 
         drop(watcher);
         fs::remove_dir_all(directory)?;
+        Ok(())
+    }
+
+    #[test]
+    fn startup_watch_retries_an_include_replaced_after_evaluation() -> Result<(), Box<dyn Error>> {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)?
+            .as_nanos();
+        let directory =
+            std::env::temp_dir().join(format!("sweets-hot-reload-start-{}-{nanos}", process::id()));
+        fs::create_dir(&directory)?;
+        let root = directory.join("sweets.lua");
+        let leaf = directory.join("rules.lua");
+        fs::write(&root, "sweets.include('rules.lua')")?;
+        fs::write(&leaf, "sweets.border({ width = 5 })")?;
+        let loaded = load_explicit_attempt(&root)?.into_result()?;
+
+        let replacement = directory.join("rules.next");
+        fs::write(&replacement, "sweets.border({ width = 9 })")?;
+        fs::rename(replacement, leaf)?;
+        let (watcher, events) =
+            ConfigWatcher::start(loaded.watch_paths(), &[], loaded.source_graph())?;
+        let event = events.try_recv();
+
+        drop(watcher);
+        fs::remove_dir_all(directory)?;
+        assert_eq!(event?, ConfigWatchEvent::Filesystem);
         Ok(())
     }
 }

@@ -57,8 +57,11 @@ impl State {
                         retry_paths.push(path);
                     }
                 }
-                self.config_watcher
-                    .replace_paths(self.active_config.watch_paths(), retry_paths);
+                self.config_watcher.replace_paths(
+                    self.active_config.watch_paths(),
+                    retry_paths,
+                    self.active_config.latest_source_graph(),
+                );
                 let notify = self.active_config.current().notify().clone();
                 self.show_config_error(notification, &notify);
                 warn!(
@@ -117,6 +120,7 @@ impl State {
                 self.config_watcher.replace_paths(
                     self.active_config.watch_paths(),
                     self.active_config.retry_paths(),
+                    self.active_config.latest_source_graph(),
                 );
                 let notify = self.active_config.current().notify().clone();
                 self.show_config_error(notification, &notify);
@@ -151,6 +155,7 @@ impl State {
         self.config_watcher.replace_paths(
             self.active_config.watch_paths(),
             self.active_config.retry_paths(),
+            self.active_config.latest_source_graph(),
         );
         if permissions_differ {
             // a reload can come from anything that can write the config file,

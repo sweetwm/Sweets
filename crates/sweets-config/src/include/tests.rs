@@ -28,7 +28,7 @@ fn source_replacement_during_evaluation_is_retryable() {
         .unwrap_or_else(|error| panic!("failed to read fixture: {error}"));
     fs::write(&path, "sweets.gaps({ inner = 222 })")
         .unwrap_or_else(|error| panic!("failed to replace fixture: {error}"));
-    assert!(loader.verify_unchanged().is_err());
+    assert!(loader.graph().verify_unchanged().is_err());
 
     let first = directory.join("first.lua");
     let second = directory.join("second.lua");
@@ -45,7 +45,7 @@ fn source_replacement_during_evaluation_is_retryable() {
     fs::remove_file(&link).unwrap_or_else(|error| panic!("failed to remove source link: {error}"));
     symlink(&second, &link)
         .unwrap_or_else(|error| panic!("failed to retarget source link: {error}"));
-    assert!(linked_loader.verify_unchanged().is_err());
+    assert!(linked_loader.graph().verify_unchanged().is_err());
 
     let mut missing_loader = SourceLoader::new();
     missing_loader.enter_root(&path).expect("root");
@@ -56,7 +56,7 @@ fn source_replacement_during_evaluation_is_retryable() {
             .is_none()
     );
     fs::write(directory.join("optional.lua"), "sweets.gaps({inner=3})").expect("appearing source");
-    assert!(missing_loader.verify_unchanged().is_err());
+    assert!(missing_loader.graph().verify_unchanged().is_err());
 
     let missing_link = directory.join("missing-link.lua");
     symlink("absent-first.lua", &missing_link).expect("missing link");
@@ -70,7 +70,7 @@ fn source_replacement_during_evaluation_is_retryable() {
     );
     fs::remove_file(&missing_link).expect("unlink target");
     symlink("absent-second.lua", &missing_link).expect("retarget missing link");
-    assert!(retargeted.verify_unchanged().is_err());
+    assert!(retargeted.graph().verify_unchanged().is_err());
 }
 
 struct TestDirectory(std::path::PathBuf);

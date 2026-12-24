@@ -9,16 +9,16 @@ use std::{
 const MAX_CANONICAL_PATH_BYTES: usize = 4_096;
 const MAX_SYMLINKS: usize = 40;
 
-#[derive(Eq, PartialEq)]
-pub(super) struct PathStamp {
-    pub(super) observed: PathBuf,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PathStamp {
+    pub(crate) observed: PathBuf,
     pub(super) target: PathBuf,
     pub(super) present: bool,
     pub(super) dependencies: Vec<PathBuf>,
 }
 
 impl PathStamp {
-    pub(super) fn read(observed: &Path) -> Result<Self, String> {
+    pub(crate) fn read(observed: &Path) -> Result<Self, String> {
         validate_path_length(observed)?;
         let canonical = canonical_target(observed)?;
         let (target, mut dependencies) = resolve_path(observed)?;
@@ -141,13 +141,16 @@ fn validate_path_length(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) struct SourceStamp {
-    pub(super) path: PathBuf,
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SourceStamp {
+    pub(crate) path: PathBuf,
     device: u64,
     inode: u64,
     size: u64,
     modified_seconds: i64,
     modified_nanoseconds: i64,
+    changed_seconds: i64,
+    changed_nanoseconds: i64,
 }
 
 impl SourceStamp {
@@ -159,14 +162,18 @@ impl SourceStamp {
             size: metadata.size(),
             modified_seconds: metadata.mtime(),
             modified_nanoseconds: metadata.mtime_nsec(),
+            changed_seconds: metadata.ctime(),
+            changed_nanoseconds: metadata.ctime_nsec(),
         }
     }
 
-    pub(super) fn matches(&self, metadata: &Metadata) -> bool {
+    pub(crate) fn matches(&self, metadata: &Metadata) -> bool {
         self.device == metadata.dev()
             && self.inode == metadata.ino()
             && self.size == metadata.size()
             && self.modified_seconds == metadata.mtime()
             && self.modified_nanoseconds == metadata.mtime_nsec()
+            && self.changed_seconds == metadata.ctime()
+            && self.changed_nanoseconds == metadata.ctime_nsec()
     }
 }
