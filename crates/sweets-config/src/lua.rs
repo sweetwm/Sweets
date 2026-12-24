@@ -13,6 +13,7 @@ use crate::{
     include::{SourceLoader, has_managed_marker},
     layer_rule::LayerRuleBuilder,
     limits,
+    origin::Origin,
     output::OutputBuilder,
     rule::WindowRuleBuilder,
     session::SessionBuilder,
@@ -31,6 +32,8 @@ pub(crate) enum SettingFields {
 pub(crate) struct Candidate {
     pub(crate) config: Config,
     pub(crate) layer: ConfigLayer,
+    layer_index: usize,
+    declarations: usize,
     pub(crate) settings: SettingsMetadata,
     general_seen: bool,
     native_seen: bool,
@@ -72,6 +75,12 @@ pub(crate) struct Candidate {
 }
 
 impl Candidate {
+    /// stamps the declaration being made with its file, line and order
+    pub(crate) fn origin(&mut self, lua: &Lua) -> Origin {
+        self.declarations += 1;
+        Origin::capture(lua, self.layer_index, self.declarations)
+    }
+
     pub(crate) fn binding_builder_mut(&mut self) -> &mut BindingBuilder {
         &mut self.binding_builder
     }
@@ -137,6 +146,7 @@ impl Candidate {
     }
 
     fn begin_layer(&mut self) {
+        self.layer_index += 1;
         self.general_seen = false;
         self.native_seen = false;
         self.xwayland_seen = false;
@@ -166,7 +176,6 @@ impl Candidate {
         self.keyboard_seen = false;
         self.input_builder.begin_layer();
         self.gesture_builder.begin_layer();
-        self.hot_corner_builder.begin_layer();
         self.binding_builder.begin_layer();
         self.session_builder.begin_layer();
         self.output_builder.begin_layer();
@@ -200,7 +209,7 @@ pub(crate) fn evaluate_layers(
             .exec()
             .map_err(|error| invalid(path, error))?;
     }
-    let config = finish_candidate(&candidate, backend, last_path, |layer| {
+    let config = finish_candidate(&candidate, backend, |layer| {
         sources
             .get(layer)
             .map(|(path, _)| *path)
@@ -367,7 +376,7 @@ fn evaluate_file_roots(
         .last()
         .map(std::path::PathBuf::as_path)
         .unwrap_or(first_path);
-    let config = finish_candidate(&candidate, backend, fallback, |layer| {
+    let config = finish_candidate(&candidate, backend, |layer| {
         root_paths
             .get(layer)
             .map(std::path::PathBuf::as_path)
@@ -445,14 +454,24 @@ fn sandbox() -> mlua::Result<Lua> {
 fn finish_candidate<'a>(
     candidate: &Rc<RefCell<Candidate>>,
     backend: crate::ConfigBackend,
-    last_path: &Path,
     layer_path: impl Fn(usize) -> &'a Path,
 ) -> Result<Config, ConfigError> {
+    let refused = |(origin, error): (Origin, String)| {
+        let root = layer_path(origin.layer);
+        match origin.source {
+            Some((source, line)) if Path::new(&source) != root => {
+                error_with_root(ConfigErrorKind::Invalid, root, Path::new(&source), error)
+                    .at_line(line)
+            }
+            Some((_, line)) => invalid(root, error).at_line(line),
+            None => invalid(root, error),
+        }
+    };
     let mut candidate = candidate.borrow_mut();
     let builder = std::mem::take(&mut candidate.binding_builder);
     let (bindings, modes) = builder
         .finish(candidate.config.general().effective_mod_key(backend))
-        .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
+        .map_err(refused)?;
     candidate.config.set_bindings(bindings);
     candidate.config.set_binding_modes(modes);
     let switch_bindings = std::mem::take(&mut candidate.switch_binding_builder);
@@ -465,20 +484,18 @@ fn finish_candidate<'a>(
     let mod_key = candidate.config.general().effective_mod_key(backend);
     let gestures = gestures
         .finish(mod_key, |name| candidate.config.binding_mode_index(name))
-        .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
+        .map_err(refused)?;
     candidate.config.set_gestures(gestures);
     let corners = std::mem::take(&mut candidate.hot_corner_builder);
     let corners = corners
         .finish(|name| candidate.config.binding_mode_index(name))
-        .map_err(|(layer, error)| invalid(layer_path(layer), error))?;
+        .map_err(refused)?;
     candidate.config.set_hot_corners(corners);
     let session = std::mem::take(&mut candidate.session_builder);
     let (environment, startup_commands) = session.finish();
     candidate.config.set_session(environment, startup_commands);
     let output = std::mem::take(&mut candidate.output_builder);
-    output
-        .validate_positions()
-        .map_err(|error| invalid(last_path, error))?;
+    output.validate_positions().map_err(refused)?;
     let (monitor_rules, workspace_rules) = output.finish();
     candidate
         .config

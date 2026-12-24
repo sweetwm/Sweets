@@ -31,12 +31,13 @@ pub(crate) fn install(
     let monitors = Rc::clone(&candidate);
     sweets.set(
         "monitor",
-        lua.create_function(move |_, arguments: MultiValue| {
+        lua.create_function(move |lua, arguments: MultiValue| {
             let rule = parse_monitor(arguments)?;
-            monitors
-                .borrow_mut()
+            let mut candidate = monitors.borrow_mut();
+            let origin = candidate.origin(lua);
+            candidate
                 .output_builder_mut()
-                .push_monitor(rule)
+                .push_monitor(rule, origin)
                 .map_err(schema_error)
         })?,
     )?;

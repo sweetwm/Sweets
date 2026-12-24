@@ -19,7 +19,7 @@ use std::{collections::HashSet, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use xkbcommon::xkb::keysyms;
 
-use crate::{InputSelector, LayoutKind, SpecialName};
+use crate::{InputSelector, LayoutKind, SpecialName, origin::Origin};
 
 pub use self::{
     geometry::FloatingGeometryPreset,
@@ -792,12 +792,13 @@ struct PendingBinding {
     spec: String,
     trigger: PendingTrigger,
     kind: PendingKind,
-    layer: usize,
+    origin: Origin,
 }
 
 struct PendingSet {
     name: Option<BindingModeName>,
-    declared_layer: usize,
+    /// the latest `sweets.mode` call that opened this set
+    origin: Origin,
     pending: Vec<PendingBinding>,
     unmatched: BindingModeUnmatched,
 }
@@ -812,7 +813,6 @@ struct WithdrawnShare {
 pub(crate) struct BindingBuilder {
     sets: Vec<PendingSet>,
     active: Option<usize>,
-    layer: usize,
 }
 
 impl Default for BindingBuilder {
@@ -820,30 +820,44 @@ impl Default for BindingBuilder {
         Self {
             sets: vec![PendingSet {
                 name: None,
-                declared_layer: 0,
+                origin: Origin::default(),
                 pending: Vec::new(),
                 unmatched: BindingModeUnmatched::default(),
             }],
             active: None,
-            layer: 0,
         }
     }
 }
 
 impl BindingBuilder {
-    pub(crate) fn bind(&mut self, spec: String, bind: BindOptions) -> Result<(), String> {
+    pub(crate) fn bind(
+        &mut self,
+        spec: String,
+        bind: BindOptions,
+        origin: Origin,
+    ) -> Result<(), String> {
         let trigger = parse_key_spec(&spec)?;
-        self.push(spec, trigger, PendingKind::Bind(bind))
+        self.push(spec, trigger, PendingKind::Bind(bind), origin)
     }
 
-    pub(crate) fn bind_button(&mut self, spec: String, bind: BindOptions) -> Result<(), String> {
+    pub(crate) fn bind_button(
+        &mut self,
+        spec: String,
+        bind: BindOptions,
+        origin: Origin,
+    ) -> Result<(), String> {
         let trigger = PendingTrigger::Pointer(parse_button(&spec)?);
-        self.push(spec, trigger, PendingKind::Bind(bind))
+        self.push(spec, trigger, PendingKind::Bind(bind), origin)
     }
 
-    pub(crate) fn bind_scroll(&mut self, spec: String, bind: BindOptions) -> Result<(), String> {
+    pub(crate) fn bind_scroll(
+        &mut self,
+        spec: String,
+        bind: BindOptions,
+        origin: Origin,
+    ) -> Result<(), String> {
         let trigger = PendingTrigger::Pointer(parse_scroll(&spec)?);
-        self.push(spec, trigger, PendingKind::Bind(bind))
+        self.push(spec, trigger, PendingKind::Bind(bind), origin)
     }
 
     /// removes an active binding of any trigger kind
@@ -852,6 +866,7 @@ impl BindingBuilder {
         spec: String,
         context: BindingContext,
         layout: BindingLayout,
+        origin: Origin,
     ) -> Result<(), String> {
         let trigger = match classify(&spec) {
             TriggerKind::Key => parse_key_spec(&spec)?,
@@ -861,7 +876,7 @@ impl BindingBuilder {
         if context == BindingContext::Desktop && matches!(trigger, PendingTrigger::Keys(_)) {
             return Err("unbind context is accepted only for pointer triggers".to_owned());
         }
-        self.push(spec, trigger, PendingKind::Unbind(context, layout))
+        self.push(spec, trigger, PendingKind::Unbind(context, layout), origin)
     }
 
     /// opens one mode body
@@ -869,6 +884,7 @@ impl BindingBuilder {
         &mut self,
         name: &str,
         unmatched: Option<BindingModeUnmatched>,
+        origin: Origin,
     ) -> Result<(), String> {
         if self.active.is_some() {
             return Err("sweets.mode may not be declared inside another mode".to_owned());
@@ -879,13 +895,13 @@ impl BindingBuilder {
             .iter()
             .position(|set| set.name.as_ref() == Some(&name))
         {
-            if self.sets[existing].declared_layer == self.layer {
+            if self.sets[existing].origin.layer == origin.layer {
                 return Err(format!(
                     "binding mode `{}` is declared twice in one configuration source",
                     name.as_str()
                 ));
             }
-            self.sets[existing].declared_layer = self.layer;
+            self.sets[existing].origin = origin;
             if let Some(unmatched) = unmatched {
                 self.sets[existing].unmatched = unmatched;
             }
@@ -897,7 +913,7 @@ impl BindingBuilder {
         }
         self.sets.push(PendingSet {
             name: Some(name),
-            declared_layer: self.layer,
+            origin,
             pending: Vec::new(),
             unmatched: unmatched.unwrap_or_default(),
         });
@@ -915,6 +931,7 @@ impl BindingBuilder {
         spec: String,
         trigger: PendingTrigger,
         kind: PendingKind,
+        origin: Origin,
     ) -> Result<(), String> {
         if self.active.is_some()
             && matches!(&kind, PendingKind::Bind(bind) if bind.all_modes_declared)
@@ -923,7 +940,6 @@ impl BindingBuilder {
                 "binding option all_modes may only be declared in the default set".to_owned(),
             );
         }
-        let layer = self.layer;
         let set = &mut self.sets[self.active.unwrap_or(0)];
         if set.pending.len() == BINDING_LIMIT {
             return Err(format!("binding count exceeds {BINDING_LIMIT}"));
@@ -932,20 +948,19 @@ impl BindingBuilder {
             spec,
             trigger,
             kind,
-            layer,
+            origin,
         });
         Ok(())
     }
 
     pub(crate) fn begin_layer(&mut self) {
-        self.layer = self.layer.saturating_add(1);
         self.active = None;
     }
 
     pub(crate) fn finish(
         self,
         mod_key: ModKey,
-    ) -> Result<(Vec<Binding>, Vec<BindingModeSet>), (usize, String)> {
+    ) -> Result<(Vec<Binding>, Vec<BindingModeSet>), (Origin, String)> {
         let names = self
             .sets
             .iter()
@@ -953,10 +968,10 @@ impl BindingBuilder {
             .collect::<Vec<_>>();
         let mut sets = self.sets;
         let (default, withdrawn) =
-            build_set(sets.remove(0).pending, mod_key, &names, None, 0, &[], &[])?;
+            build_set(sets.remove(0).pending, mod_key, &names, None, &[], &[])?;
         let shared = default
             .iter()
-            .filter(|binding| binding.options.all_modes)
+            .filter(|(binding, _)| binding.options.all_modes)
             .cloned()
             .collect::<Vec<_>>();
         let modes = sets
@@ -973,54 +988,68 @@ impl BindingBuilder {
                     set.pending,
                     mod_key,
                     &names,
-                    Some(&name),
-                    set.declared_layer,
+                    Some((&name, &set.origin)),
                     &shared,
                     &withdrawn,
                 )?;
-                Ok(BindingModeSet::new(name, bindings, set.unmatched))
+                Ok(BindingModeSet::new(
+                    name,
+                    without_origins(bindings),
+                    set.unmatched,
+                ))
             })
-            .collect::<Result<Vec<_>, (usize, String)>>()?;
-        Ok((default, modes))
+            .collect::<Result<Vec<_>, (Origin, String)>>()?;
+        Ok((without_origins(default), modes))
     }
+}
+
+/// a resolved binding and its declaration, absent for a built-in emergency one
+type PlacedBinding = (Binding, Option<Origin>);
+
+fn without_origins(bindings: Vec<PlacedBinding>) -> Vec<Binding> {
+    bindings.into_iter().map(|(binding, _)| binding).collect()
 }
 
 fn build_set(
     pending: Vec<PendingBinding>,
     mod_key: ModKey,
     names: &[BindingModeName],
-    owner: Option<&BindingModeName>,
-    owner_layer: usize,
-    shared: &[Binding],
+    owner: Option<(&BindingModeName, &Origin)>,
+    shared: &[PlacedBinding],
     withdrawn: &[WithdrawnShare],
-) -> Result<(Vec<Binding>, Vec<WithdrawnShare>), (usize, String)> {
-    let mut bindings = emergency_bindings(mod_key);
-    for binding in shared {
-        if let Some(index) = bindings.iter().position(|existing| {
+) -> Result<(Vec<PlacedBinding>, Vec<WithdrawnShare>), (Origin, String)> {
+    let owner_name = owner.map(|(name, _)| name);
+    let mut bindings = emergency_bindings(mod_key)
+        .into_iter()
+        .map(|binding| (binding, None))
+        .collect::<Vec<PlacedBinding>>();
+    for (binding, origin) in shared {
+        if let Some(index) = bindings.iter().position(|(existing, _)| {
             existing.sequence() == binding.sequence() && existing.context() == binding.context()
         }) {
-            bindings[index] = binding.clone();
+            bindings[index] = (binding.clone(), origin.clone());
         } else {
-            bindings.push(binding.clone());
+            bindings.push((binding.clone(), origin.clone()));
         }
     }
     let mut newly_withdrawn = Vec::new();
     let mut mentioned = HashSet::new();
     let mut layer = 0;
     let mut leaves_mode = false;
-    for (index, pending) in pending.into_iter().enumerate() {
-        if pending.layer != layer {
+    for pending in pending {
+        let origin = pending.origin;
+        if origin.layer != layer {
             mentioned.clear();
-            layer = pending.layer;
+            layer = origin.layer;
         }
-        let declaration = match owner {
+        let refuse = |error: String| (origin.clone(), error);
+        let declaration = match owner_name {
             Some(mode) => format!(
-                "binding mode `{}` declaration {} `{}`",
+                "binding mode `{}` binding `{}`",
                 mode.as_str(),
-                index + 1,
                 pending.spec
             ),
-            None => format!("binding declaration {} `{}`", index + 1, pending.spec),
+            None => format!("binding `{}`", pending.spec),
         };
         let layout = match &pending.kind {
             PendingKind::Bind(bind) => bind.options.layout,
@@ -1029,33 +1058,33 @@ fn build_set(
         let sequence = pending
             .trigger
             .resolve(mod_key, layout)
-            .map_err(|error| (pending.layer, format!("{declaration}: {error}")))?;
+            .map_err(|error| refuse(format!("{declaration}: {error}")))?;
         let context = match &pending.kind {
             PendingKind::Bind(bind) => bind.options.context,
             PendingKind::Unbind(context, _) => *context,
         };
         if !mentioned.insert((sequence.clone(), context)) {
-            return Err((pending.layer, format!("{declaration} is a duplicate")));
+            return Err(refuse(format!("{declaration} is a duplicate")));
         }
 
         let resolved = match pending.kind {
             PendingKind::Unbind(..) => None,
             PendingKind::Bind(mut bind) => {
                 if let Some(hold) = bind.hold {
-                    let action = resolve_action(&declaration, hold.action, names, owner)
-                        .map_err(|error| (pending.layer, error))?;
+                    let action = resolve_action(&declaration, hold.action, names, owner_name)
+                        .map_err(refuse)?;
                     bind.options.hold = Some(Arc::new(BindingHold {
                         after: hold.after,
                         action,
                     }));
                 }
                 if let Some(release) = bind.release {
-                    let action = resolve_action(&declaration, *release, names, owner)
-                        .map_err(|error| (pending.layer, error))?;
+                    let action = resolve_action(&declaration, *release, names, owner_name)
+                        .map_err(refuse)?;
                     bind.options.release = Some(Arc::new(action));
                 }
-                let action = resolve_action(&declaration, bind.action, names, owner)
-                    .map_err(|error| (pending.layer, error))?;
+                let action =
+                    resolve_action(&declaration, bind.action, names, owner_name).map_err(refuse)?;
                 if bind.options.all_modes
                     && std::iter::once(&action)
                         .chain(bind.options.hold.iter().map(|hold| hold.action()))
@@ -1064,10 +1093,9 @@ fn build_set(
                         matches!(action, BindingAction::SetMode(index) if !index.is_default())
                     })
                 {
-                    return Err((
-                        pending.layer,
-                        format!("{declaration} may not use all_modes to enter a named mode"),
-                    ));
+                    return Err(refuse(format!(
+                        "{declaration} may not use all_modes to enter a named mode"
+                    )));
                 }
                 leaves_mode |= std::iter::once(&action)
                     .chain(bind.options.hold.iter().map(|hold| hold.action()))
@@ -1081,45 +1109,40 @@ fn build_set(
                     action,
                     options: bind.options,
                 };
-                validate(&declaration, &resolved, &sequence)
-                    .map_err(|error| (pending.layer, error))?;
+                validate(&declaration, &resolved, &sequence).map_err(refuse)?;
                 Some(resolved)
             }
         };
 
-        let existing = bindings
-            .iter()
-            .position(|binding| binding.sequence() == sequence && binding.context() == context);
-        if existing.is_some_and(|index| bindings[index].options.all_modes)
+        let existing = bindings.iter().position(|(binding, _)| {
+            binding.sequence() == sequence && binding.context() == context
+        });
+        if existing.is_some_and(|index| bindings[index].0.options.all_modes)
             && !resolved.as_ref().is_some_and(|bind| bind.options.all_modes)
         {
             newly_withdrawn.push(WithdrawnShare {
-                layer: pending.layer,
+                layer: origin.layer,
                 sequence: sequence.clone(),
                 context,
             });
         }
         match (resolved, existing) {
             (Some(bind), Some(existing)) => {
-                bindings[existing] = Binding::from_sequence(sequence, bind);
+                bindings[existing] = (Binding::from_sequence(sequence, bind), Some(origin));
             }
             (Some(bind), None) if bindings.len() < BINDING_LIMIT => {
                 if bindings
                     .iter()
-                    .any(|binding| sequences_are_ambiguous(binding.sequence(), &sequence))
+                    .any(|(binding, _)| sequences_are_ambiguous(binding.sequence(), &sequence))
                 {
-                    return Err((
-                        pending.layer,
-                        format!("{declaration} is an ambiguous key-sequence prefix"),
-                    ));
+                    return Err(refuse(format!(
+                        "{declaration} is an ambiguous key-sequence prefix"
+                    )));
                 }
-                bindings.push(Binding::from_sequence(sequence, bind));
+                bindings.push((Binding::from_sequence(sequence, bind), Some(origin)));
             }
             (Some(_), None) => {
-                return Err((
-                    pending.layer,
-                    format!("binding count exceeds {BINDING_LIMIT}"),
-                ));
+                return Err(refuse(format!("binding count exceeds {BINDING_LIMIT}")));
             }
             (None, Some(existing)) => {
                 // `existing` has the same position-derived invariant
@@ -1128,44 +1151,50 @@ fn build_set(
             // the trigger was shared when this layer opted out of it
             (None, None)
                 if withdrawn.iter().any(|share| {
-                    share.layer > pending.layer
+                    share.layer > origin.layer
                         && share.sequence == sequence
                         && share.context == context
                 }) => {}
             (None, None) => {
-                return Err((
-                    pending.layer,
-                    format!("cannot unbind inactive trigger `{}`", pending.spec),
-                ));
+                return Err(refuse(format!(
+                    "cannot unbind inactive trigger `{}`",
+                    pending.spec
+                )));
             }
         }
     }
-    for (index, binding) in bindings.iter().enumerate() {
-        if bindings[index + 1..]
+    let set_name = owner_name.map_or("default", BindingModeName::as_str);
+    let set_origin = || owner.map_or_else(Origin::default, |(_, origin)| origin.clone());
+    for (index, (binding, origin)) in bindings.iter().enumerate() {
+        if let Some((_, other)) = bindings[index + 1..]
             .iter()
-            .any(|other| sequences_are_ambiguous(binding.sequence(), other.sequence()))
+            .find(|(other, _)| sequences_are_ambiguous(binding.sequence(), other.sequence()))
         {
-            let name = owner.map_or("default", BindingModeName::as_str);
+            // the mode and a shared binding may each be fine without the other
+            let involved = [
+                origin.as_ref(),
+                other.as_ref(),
+                owner.map(|(_, origin)| origin),
+            ];
             return Err((
-                owner_layer,
+                Origin::latest(involved.into_iter().flatten()),
                 format!(
-                    "binding mode `{name}` has an ambiguous key-sequence prefix after shared bindings"
+                    "binding mode `{set_name}` has an ambiguous key-sequence prefix after shared bindings"
                 ),
             ));
         }
     }
     if bindings.len() > BINDING_LIMIT {
-        let name = owner.map_or("default", BindingModeName::as_str);
         return Err((
-            layer,
+            set_origin(),
             format!(
-                "binding mode `{name}` exceeds the {BINDING_LIMIT}-binding limit after shared bindings"
+                "binding mode `{set_name}` exceeds the {BINDING_LIMIT}-binding limit after shared bindings"
             ),
         ));
     }
-    if let Some(mode) = owner
+    if owner.is_some()
         && !(leaves_mode
-            && bindings.iter().any(|binding| {
+            && bindings.iter().any(|(binding, _)| {
                 std::iter::once(binding.action())
                     .chain(binding.hold().map(BindingHold::action))
                     .chain(binding.release())
@@ -1177,19 +1206,18 @@ fn build_set(
             }))
     {
         return Err((
-            layer,
+            set_origin(),
             format!(
-                "binding mode `{}` declares no binding returning to `{DEFAULT_BINDING_MODE}`, \
-                 so it could only be left by reloading or locking the session",
-                mode.as_str()
+                "binding mode `{set_name}` declares no binding returning to `{DEFAULT_BINDING_MODE}`, \
+                 so it could only be left by reloading or locking the session"
             ),
         ));
     }
-    for (index, binding) in bindings.iter().enumerate() {
+    for (index, (binding, origin)) in bindings.iter().enumerate() {
         if !binding.allows_extra_modifiers() {
             continue;
         }
-        if bindings[index + 1..].iter().any(|other| {
+        if let Some((_, other)) = bindings[index + 1..].iter().find(|(other, _)| {
             other.allows_extra_modifiers()
                 && match (binding.sequence(), other.sequence()) {
                     ([BindingTrigger::Key(left)], [BindingTrigger::Key(right)]) => {
@@ -1201,10 +1229,9 @@ fn build_set(
                     _ => false,
                 }
         }) {
-            let name = owner.map_or("default", BindingModeName::as_str);
             return Err((
-                owner_layer,
-                format!("binding mode `{name}` has overlapping allow_extra_modifiers bindings"),
+                Origin::latest(origin.iter().chain(other)),
+                format!("binding mode `{set_name}` has overlapping allow_extra_modifiers bindings"),
             ));
         }
     }

@@ -6,10 +6,11 @@ use super::{Corner, HOT_CORNER_LIMIT, HotCorner, HotCornerConfig};
 use crate::{
     binding::DeclaredAction,
     lua::{Candidate, boolean_value, for_each_field, integer_value, schema_error, string_value},
+    origin::Origin,
 };
 
 struct Template {
-    layer: usize,
+    origin: Origin,
     corner: Corner,
     action: DeclaredAction,
     size: u16,
@@ -21,18 +22,13 @@ struct Template {
 #[derive(Default)]
 pub(crate) struct Builder {
     declarations: Vec<Template>,
-    layer: usize,
 }
 
 impl Builder {
-    pub(crate) fn begin_layer(&mut self) {
-        self.layer = self.layer.saturating_add(1);
-    }
-
     pub(crate) fn finish(
         self,
         mode_index: impl Fn(&str) -> Option<crate::BindingModeIndex>,
-    ) -> Result<HotCornerConfig, (usize, String)> {
+    ) -> Result<HotCornerConfig, (Origin, String)> {
         let mut declarations = Vec::with_capacity(self.declarations.len());
         for declaration in self.declarations {
             let action = declaration
@@ -41,7 +37,7 @@ impl Builder {
                     mode_index(name)
                         .ok_or_else(|| format!("hot_corner names unknown binding mode `{name}`"))
                 })
-                .map_err(|error| (declaration.layer, error))?;
+                .map_err(|error| (declaration.origin, error))?;
             declarations.push(HotCorner::new(
                 declaration.corner,
                 action,
@@ -62,7 +58,7 @@ pub(crate) fn install(
 ) -> mlua::Result<()> {
     sweets.set(
         "hot_corner",
-        lua.create_function(move |_, args: MultiValue| {
+        lua.create_function(move |lua, args: MultiValue| {
             if !(2..=4).contains(&args.len()) {
                 return Err(schema_error(
                     "hot_corner expects corner, action, optional argument, optional options",
@@ -140,6 +136,7 @@ pub(crate) fn install(
                 return Err(schema_error("hot_corner received too many arguments"));
             }
             let mut candidate = candidate.borrow_mut();
+            let origin = candidate.origin(lua);
             let builder = candidate.hot_corner_builder_mut();
             if builder.declarations.len() == HOT_CORNER_LIMIT {
                 return Err(schema_error(format!(
@@ -147,7 +144,7 @@ pub(crate) fn install(
                 )));
             }
             builder.declarations.push(Template {
-                layer: builder.layer,
+                origin,
                 corner,
                 action,
                 size,

@@ -25,6 +25,7 @@ mod loader;
 mod lua;
 mod model;
 mod notify;
+mod origin;
 mod output;
 mod overview;
 mod permission;

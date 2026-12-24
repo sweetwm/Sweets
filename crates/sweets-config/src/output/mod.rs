@@ -15,6 +15,8 @@ pub use selector::{
 
 use std::{collections::HashSet, sync::Arc};
 
+use crate::origin::Origin;
+
 const MONITOR_RULE_LIMIT: usize = 32;
 const MODE_DIMENSION_MAX: u16 = 16_384;
 /// bounds one description field, which a monitor rather than Sweets supplies
@@ -386,14 +388,14 @@ pub(crate) fn describe(selector: &MonitorSelector) -> String {
 
 #[derive(Default)]
 pub(crate) struct OutputBuilder {
-    monitors: Vec<MonitorRule>,
+    monitors: Vec<(MonitorRule, Origin)>,
     workspaces: Vec<WorkspaceRule>,
     layer_monitors: HashSet<MonitorSelector>,
     layer_workspaces: HashSet<u8>,
 }
 
 impl OutputBuilder {
-    pub(crate) fn push_monitor(&mut self, rule: MonitorRule) -> Result<(), String> {
+    pub(crate) fn push_monitor(&mut self, rule: MonitorRule, origin: Origin) -> Result<(), String> {
         if rule.selector.connector().is_some_and(str::is_empty) {
             return Err("monitor name must not be empty".to_owned());
         }
@@ -445,15 +447,15 @@ impl OutputBuilder {
         if let Some(existing) = self
             .monitors
             .iter_mut()
-            .find(|existing| existing.selector() == &rule.selector)
+            .find(|(existing, _)| existing.selector() == &rule.selector)
         {
-            *existing = rule;
+            *existing = (rule, origin);
             return Ok(());
         }
         if self.monitors.len() == MONITOR_RULE_LIMIT {
             return Err(format!("monitor rule count exceeds {MONITOR_RULE_LIMIT}"));
         }
-        self.monitors.push(rule);
+        self.monitors.push((rule, origin));
         Ok(())
     }
 
@@ -492,29 +494,28 @@ impl OutputBuilder {
         self.layer_workspaces.clear();
     }
 
-    pub(crate) fn validate_positions(&self) -> Result<(), String> {
+    pub(crate) fn validate_positions(&self) -> Result<(), (Origin, String)> {
         let edges: std::collections::HashMap<_, _> = self
             .monitors
             .iter()
-            .filter_map(|rule| {
+            .filter_map(|(rule, origin)| {
                 let MonitorPosition::Relative { anchor, .. } = rule.position()? else {
                     return None;
                 };
-                Some((rule.connector()?, anchor.connector()?))
+                Some((rule.connector()?, (anchor.connector()?, origin)))
             })
             .collect();
-        for rule in &self.monitors {
+        for (rule, _) in &self.monitors {
             let Some(mut name) = rule.connector() else {
                 continue;
             };
             let mut path = Vec::new();
-            while let Some(&next) = edges.get(name) {
+            while let Some(&(next, _)) = edges.get(name) {
                 if let Some(first) = path.iter().position(|&seen| seen == name) {
-                    path.push(name);
-                    return Err(format!(
-                        "monitor position cycle: {}",
-                        path[first..].join(" -> ")
-                    ));
+                    let cycle = &path[first..];
+                    let origin = Origin::latest(cycle.iter().map(|name| edges[name].1));
+                    let names = cycle.join(" -> ");
+                    return Err((origin, format!("monitor position cycle: {names} -> {name}")));
                 }
                 path.push(name);
                 name = next;
@@ -524,6 +525,9 @@ impl OutputBuilder {
     }
 
     pub(crate) fn finish(self) -> (Arc<[MonitorRule]>, Arc<[WorkspaceRule]>) {
-        (self.monitors.into(), self.workspaces.into())
+        (
+            self.monitors.into_iter().map(|(rule, _)| rule).collect(),
+            self.workspaces.into(),
+        )
     }
 }

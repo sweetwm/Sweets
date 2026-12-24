@@ -85,14 +85,15 @@ pub(crate) fn install(
         let entry_candidate = Rc::clone(&candidate);
         sweets.set(
             name,
-            lua.create_function(move |_, arguments: MultiValue| {
+            lua.create_function(move |lua, arguments: MultiValue| {
                 let (spec, bind) = parse_bind(entry, arguments)?;
                 let mut candidate = entry_candidate.borrow_mut();
+                let origin = candidate.origin(lua);
                 let builder = candidate.binding_builder_mut();
                 match entry {
-                    BindEntry::Key => builder.bind(spec, bind),
-                    BindEntry::Button => builder.bind_button(spec, bind),
-                    BindEntry::Scroll => builder.bind_scroll(spec, bind),
+                    BindEntry::Key => builder.bind(spec, bind, origin),
+                    BindEntry::Button => builder.bind_button(spec, bind, origin),
+                    BindEntry::Scroll => builder.bind_scroll(spec, bind, origin),
                 }
                 .map_err(schema_error)
             })?,
@@ -102,7 +103,7 @@ pub(crate) fn install(
     let mode_candidate = Rc::clone(&candidate);
     sweets.set(
         "mode",
-        lua.create_function(move |_, mut arguments: MultiValue| {
+        lua.create_function(move |lua, mut arguments: MultiValue| {
             if !(2..=3).contains(&arguments.len()) {
                 return Err(schema_error(
                     "sweets.mode expects a name, a binding declaration function, and optional options",
@@ -118,11 +119,14 @@ pub(crate) fn install(
                 ));
             };
             let unmatched = parse_mode_options(arguments.pop_front())?;
-            mode_candidate
-                .borrow_mut()
-                .binding_builder_mut()
-                .begin_mode(&name, unmatched)
-                .map_err(schema_error)?;
+            {
+                let mut candidate = mode_candidate.borrow_mut();
+                let origin = candidate.origin(lua);
+                candidate
+                    .binding_builder_mut()
+                    .begin_mode(&name, unmatched, origin)
+                    .map_err(schema_error)?;
+            }
             // the body declares through the same borrow, so it runs with none
             // held and the mode is closed whether or not the body succeeded
             let outcome = Function::call::<()>(&body, ());
@@ -133,7 +137,7 @@ pub(crate) fn install(
 
     sweets.set(
         "unbind",
-        lua.create_function(move |_, mut arguments: MultiValue| {
+        lua.create_function(move |lua, mut arguments: MultiValue| {
             if !(1..=2).contains(&arguments.len()) {
                 return Err(schema_error(
                     "sweets.unbind expects a trigger and optional options table",
@@ -144,10 +148,11 @@ pub(crate) fn install(
             };
             let spec = string_value(spec, "unbind key specification")?;
             let (context, layout) = parse_unbind_options(arguments.pop_front())?;
+            let mut candidate = candidate.borrow_mut();
+            let origin = candidate.origin(lua);
             candidate
-                .borrow_mut()
                 .binding_builder_mut()
-                .unbind(spec, context, layout)
+                .unbind(spec, context, layout, origin)
                 .map_err(schema_error)
         })?,
     )
