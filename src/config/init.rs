@@ -1,9 +1,9 @@
 //! writes a starter user configuration for `sweets --init-config`.
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fmt,
-    fs::{self, OpenOptions},
+    fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
 };
@@ -62,17 +62,17 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<(), InitError> {
     };
     fs::create_dir_all(directory).map_err(io_error("create", directory))?;
 
-    let mut temporary_name = OsString::from(".");
-    temporary_name.push(name);
-    temporary_name.push(format!(".init-{}", std::process::id()));
-    let temporary = directory.join(temporary_name);
-
-    let result = write_temporary(&temporary, contents).and_then(|()| {
-        fs::hard_link(&temporary, path).map_err(|source| match source.kind() {
-            io::ErrorKind::AlreadyExists => InitError::Exists(path.to_path_buf()),
-            _ => io_error("create", path)(source),
-        })
-    });
+    let (temporary, mut file) = create_temporary(directory, name)?;
+    let result = file
+        .write_all(contents)
+        .and_then(|()| file.sync_all())
+        .map_err(io_error("write", &temporary))
+        .and_then(|()| {
+            fs::hard_link(&temporary, path).map_err(|source| match source.kind() {
+                io::ErrorKind::AlreadyExists => InitError::Exists(path.to_path_buf()),
+                _ => io_error("create", path)(source),
+            })
+        });
     // the temporary name is only a staging link, target keeps the data
     if let Err(error) = fs::remove_file(&temporary)
         && result.is_ok()
@@ -82,15 +82,21 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<(), InitError> {
     result
 }
 
-fn write_temporary(path: &Path, contents: &[u8]) -> Result<(), InitError> {
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-        .map_err(io_error("create", path))?;
-    file.write_all(contents)
-        .and_then(|()| file.sync_all())
-        .map_err(io_error("write", path))
+/// creates a staging file this run owns. A taken name belongs to another run,
+/// which containers sharing a directory can give the same PID, so it is skipped
+fn create_temporary(directory: &Path, name: &OsStr) -> Result<(PathBuf, File), InitError> {
+    let mut attempt = 0_u32;
+    loop {
+        let mut temporary_name = OsString::from(".");
+        temporary_name.push(name);
+        temporary_name.push(format!(".init-{}-{attempt}", std::process::id()));
+        let temporary = directory.join(temporary_name);
+        match File::create_new(&temporary) {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => attempt += 1,
+            Err(error) => return Err(io_error("create", &temporary)(error)),
+        }
+    }
 }
 
 fn io_error(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> InitError {
@@ -183,5 +189,30 @@ mod tests {
 
         let entries = fs::read_dir(directory.0.join("nested")).map_or(0, |entries| entries.count());
         assert_eq!(entries, 1, "a staging file was left behind");
+    }
+
+    #[test]
+    fn staging_entries_of_another_run_are_kept() {
+        let directory = test_directory("staging");
+        fs::create_dir_all(&directory.0).expect("create test directory");
+        let staging = |attempt: u32| {
+            directory
+                .0
+                .join(format!(".sweets.lua.init-{}-{attempt}", std::process::id()))
+        };
+        fs::write(staging(0), "-- other run\n").expect("write staging file");
+        std::os::unix::fs::symlink("missing.lua", staging(1)).expect("create staging link");
+
+        let path = directory.0.join("sweets.lua");
+        write(Some(path.clone())).expect("a taken staging name is skipped");
+
+        assert_eq!(fs::read_to_string(&path).expect("read config"), OVERRIDES);
+        assert_eq!(
+            fs::read_to_string(staging(0)).expect("the other file is kept"),
+            "-- other run\n"
+        );
+        assert!(staging(1).is_symlink());
+        let entries = fs::read_dir(&directory.0).map_or(0, |entries| entries.count());
+        assert_eq!(entries, 3, "only this run's staging file is removed");
     }
 }
