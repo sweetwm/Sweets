@@ -213,13 +213,15 @@ pub(crate) fn evaluate_layers(
 pub(crate) struct FileEvaluation {
     pub(crate) outcome: Result<(Config, SettingsMetadata), ConfigError>,
     pub(crate) graph: ConfigSourceGraph,
-    pub(crate) managed_watch_paths: Vec<PathBuf>,
+    pub(crate) root_watch_paths: Vec<PathBuf>,
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum FileRoot<'a> {
     Installed(&'a Path),
     User(&'a Path),
+    /// a file named on the command line, which must exist
+    Explicit(&'a Path),
     Managed {
         live: &'a Path,
         candidate: Option<&'a Path>,
@@ -229,7 +231,7 @@ pub(crate) enum FileRoot<'a> {
 impl<'a> FileRoot<'a> {
     fn path(self) -> &'a Path {
         match self {
-            Self::Installed(path) | Self::User(path) => path,
+            Self::Installed(path) | Self::User(path) | Self::Explicit(path) => path,
             Self::Managed { live, candidate } => candidate.unwrap_or(live),
         }
     }
@@ -237,7 +239,7 @@ impl<'a> FileRoot<'a> {
     fn layer(self) -> ConfigLayer {
         match self {
             Self::Installed(_) => ConfigLayer::Installed,
-            Self::User(_) => ConfigLayer::User,
+            Self::User(_) | Self::Explicit(_) => ConfigLayer::User,
             Self::Managed { .. } => ConfigLayer::Managed,
         }
     }
@@ -267,7 +269,7 @@ pub(crate) fn evaluate_files(
     FileEvaluation {
         outcome,
         graph: sources.graph().clone(),
-        managed_watch_paths: sources.managed_watch_paths().to_vec(),
+        root_watch_paths: sources.root_watch_paths().to_vec(),
     }
 }
 
@@ -277,19 +279,30 @@ fn select_file_roots<'a>(
 ) -> Result<Vec<FileRoot<'a>>, ConfigError> {
     let mut selected = Vec::with_capacity(roots.len());
     for root in roots.iter().copied() {
-        if let FileRoot::Managed { live, candidate } = root {
-            let marked = sources
-                .reserve_managed(live, false)
-                .map_err(|error| source_error(live, error))?;
-            if let Some(path) = candidate {
-                if path != live || !marked {
-                    sources
-                        .reserve_managed(path, true)
-                        .map_err(|error| source_error(path, error))?;
+        match root {
+            FileRoot::Installed(path) | FileRoot::User(path) => {
+                let present = sources.observe_root(path).map_err(|error| {
+                    ConfigError::new(ConfigErrorKind::Read, Some(path.to_path_buf()), error)
+                })?;
+                if !present {
+                    continue;
                 }
-            } else if !marked {
-                continue;
             }
+            FileRoot::Managed { live, candidate } => {
+                let marked = sources
+                    .reserve_managed(live, false)
+                    .map_err(|error| source_error(live, error))?;
+                if let Some(path) = candidate {
+                    if path != live || !marked {
+                        sources
+                            .reserve_managed(path, true)
+                            .map_err(|error| source_error(path, error))?;
+                    }
+                } else if !marked {
+                    continue;
+                }
+            }
+            FileRoot::Explicit(_) => {}
         }
         selected.push(root);
     }

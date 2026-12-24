@@ -1,7 +1,4 @@
-use std::{
-    io::Read,
-    path::{Path, PathBuf},
-};
+use std::{io::Read, path::Path};
 
 use crate::source::push_unique;
 
@@ -17,17 +14,13 @@ pub(crate) fn has_managed_marker(source: &[u8]) -> bool {
 }
 
 impl SourceLoader {
-    pub(crate) fn managed_watch_paths(&self) -> &[PathBuf] {
-        &self.managed_watch_paths
-    }
-
     /// reserve generated roots before any Lua runs so earlier roots cannot include them
     pub(crate) fn reserve_managed(&mut self, path: &Path, required: bool) -> Result<bool, String> {
         let stamp = PathStamp::read(path)?;
         let marked = stamp.present && self.read_managed_marker(&stamp.target)?;
         if !required {
             for dependency in &stamp.dependencies {
-                push_unique(&mut self.managed_watch_paths, dependency.clone());
+                push_unique(&mut self.root_watch_paths, dependency.clone());
             }
         } else if !marked {
             return Err(if stamp.present {
