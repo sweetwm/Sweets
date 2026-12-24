@@ -40,3 +40,21 @@ fn scratchpad_schema_rejects_missing_or_unbounded_identity_and_unsupported_optio
         );
     }
 }
+
+#[test]
+fn scratchpad_name_must_be_quoted_even_when_it_is_all_digits() {
+    let load = |name: &str| {
+        let source =
+            format!(r#"sweets.scratchpad({name}, {{command={{"foot"}},match={{app_id="a"}}}})"#);
+        crate::load_source(Path::new("/name.lua"), source.as_bytes())
+    };
+    for name in ["42", "007", "-5", "1.5"] {
+        let error = load(name).expect_err(name).to_string();
+        assert!(
+            error.contains("sweets.scratchpad name must be a string, got "),
+            "{error}"
+        );
+    }
+    let config = load(r#""007""#).expect("quoted digits are a name");
+    assert_eq!(config.scratchpads()[0].name().as_str(), "007");
+}
