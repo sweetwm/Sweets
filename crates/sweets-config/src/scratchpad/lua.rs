@@ -1,12 +1,12 @@
 use std::{cell::RefCell, rc::Rc};
 
-use mlua::{Lua, Table};
+use mlua::{Lua, Table, Value};
 
 use super::{MAX_SCRATCHPADS, ScratchpadConfig, ScratchpadName};
 use crate::{
     RuleLength, RulePosition, RuleSize, WindowAnchor,
     binding::lua::parse_direct_command,
-    lua::{Candidate, for_each_field, schema_error},
+    lua::{Candidate, for_each_field, schema_error, string_value},
     rule::lua::{parse_live_window_matcher, parse_position, parse_size},
 };
 
@@ -17,7 +17,9 @@ pub(crate) fn install(
 ) -> mlua::Result<()> {
     sweets.set(
         "scratchpad",
-        lua.create_function(move |_, (name, table): (String, Table)| {
+        lua.create_function(move |_, (name, table): (Value, Table)| {
+            // not `String`: mlua would turn an unquoted number into a name
+            let name = string_value(name, "sweets.scratchpad name")?;
             let name = ScratchpadName::parse(&name).ok_or_else(|| {
                 schema_error("scratchpad name must be 1..=32 ASCII letters, digits, `_` or `-`")
             })?;
