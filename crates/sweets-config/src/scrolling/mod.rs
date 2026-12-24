@@ -12,17 +12,23 @@ impl ColumnWidth {
     pub const FIXED_MAX: u16 = 16_384;
 
     pub(crate) fn from_number(value: f64) -> Option<Self> {
-        if !value.is_finite() || value <= 0.0 {
-            return None;
+        if let Some(basis) = share_basis(value, Self::PROPORTION_MIN, Self::PROPORTION_DENOMINATOR)
+        {
+            return Some(Self::Proportion(basis));
         }
-        if value <= 1.0 {
-            let basis = (value * f64::from(Self::PROPORTION_DENOMINATOR)).round();
-            return (basis >= f64::from(Self::PROPORTION_MIN))
-                .then_some(Self::Proportion(basis as u16));
-        }
-        (value.fract() == 0.0 && value <= f64::from(Self::FIXED_MAX))
+        (value > 1.0 && value.fract() == 0.0 && value <= f64::from(Self::FIXED_MAX))
             .then_some(Self::Fixed(value as u16))
     }
+}
+
+/// rounds a share to basis points once it is known to lie in `min..=max`
+fn share_basis(share: f64, min: u16, max: u16) -> Option<u16> {
+    // far below one basis point: a computed `0.11 - 0.1` is just under `0.01`
+    const FLOAT_ERROR: f64 = 1e-9;
+    let bound = |basis: u16| f64::from(basis) / f64::from(ColumnWidth::PROPORTION_DENOMINATOR);
+    (bound(min) - FLOAT_ERROR..=bound(max) + FLOAT_ERROR)
+        .contains(&share)
+        .then(|| (share * f64::from(ColumnWidth::PROPORTION_DENOMINATOR)).round() as u16)
 }
 
 impl Default for ColumnWidth {
@@ -529,6 +535,56 @@ mod tests {
         // below narrowest share, fractional pixel count and past the cap
         for rejected in [0.01, 0.0, -1.0, 1.5, 16_385.0, f64::NAN, f64::INFINITY] {
             assert_eq!(ColumnWidth::from_number(rejected), None, "{rejected}");
+        }
+    }
+
+    #[test]
+    fn shares_beside_a_bound_are_refused_unless_it_is_float_error() {
+        let load = |field: &str, value: &str| {
+            let source = format!("sweets.scrolling({{ {field} = {value} }})");
+            crate::load_source("share.lua", source.as_bytes()).map(|config| {
+                let scrolling = config.scrolling();
+                match field {
+                    "resize_step" => scrolling.resize_step(),
+                    "follow_min_visible" => scrolling.follow_min_visible(),
+                    _ => match scrolling.column_width() {
+                        ColumnWidth::Proportion(basis) | ColumnWidth::Fixed(basis) => basis,
+                    },
+                }
+            })
+        };
+        for (field, value, stored) in [
+            ("resize_step", "0.01", 100),
+            ("resize_step", "0.11 - 0.1", 100),
+            ("resize_step", "0.5", 5_000),
+            ("follow_min_visible", "0", 0),
+            ("follow_min_visible", "0.3 - 0.1 - 0.2", 0),
+            ("follow_min_visible", "0.00004", 0),
+            ("follow_min_visible", "1", 10_000),
+            ("column_width", "0.15 - 0.1", 500),
+            ("column_width", "1", 10_000),
+            ("column_width", "1.1 - 0.1", 10_000),
+            ("column_width", "2", 2),
+        ] {
+            assert_eq!(
+                load(field, value).expect(value),
+                stored,
+                "{field} = {value}"
+            );
+        }
+        for (field, value) in [
+            ("resize_step", "0.00999"),
+            ("resize_step", "0.50001"),
+            ("resize_step", "0/0"),
+            ("follow_min_visible", "-0.00001"),
+            ("follow_min_visible", "1.00001"),
+            ("follow_min_visible", "1/0"),
+            ("column_width", "0.04999"),
+            ("column_width", "1.00001"),
+            ("column_width", "0"),
+            ("column_width", "-1"),
+        ] {
+            assert!(load(field, value).is_err(), "{field} = {value}");
         }
     }
 }
