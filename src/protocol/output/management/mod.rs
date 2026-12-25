@@ -13,9 +13,10 @@ use smithay::reexports::{
 
 use super::{State, security};
 use crate::{
-    backend::{AdvertisedMode, OutputHeadSnapshot},
+    backend::{AdvertisedMode, OutputHeadSnapshot, listed_modes},
     protocol::unhandled,
 };
+use tracing::info;
 
 mod candidate;
 mod publication;
@@ -122,6 +123,25 @@ impl OutputManagementState {
     fn replace_snapshot(&mut self, snapshot: Vec<OutputHeadSnapshot>) {
         if self.snapshot == snapshot {
             return;
+        }
+        for output in &snapshot {
+            let known = self
+                .snapshot
+                .iter()
+                .any(|old| old.name == output.name && old.modes == output.modes);
+            let (listed, cut) = listed_modes(
+                &output.modes,
+                output.current_mode,
+                sweets_ipc::MAX_MODES_PER_OUTPUT,
+            );
+            if cut > 0 && !known {
+                info!(
+                    output = output.name,
+                    listed = listed.len(),
+                    cut,
+                    "IPC mode list cut to its limit"
+                );
+            }
         }
         self.serial = self.serial.wrapping_add(1);
         self.snapshot = snapshot.clone();

@@ -36,7 +36,9 @@ pub(crate) use native::{
     NativeRenderTarget, NativeSources, TearingObservation,
 };
 pub(crate) use nested::NestedBackend;
-pub(crate) use output_config::{AdvertisedMode, OutputConfigError, OutputHeadSnapshot};
+pub(crate) use output_config::{
+    AdvertisedMode, OutputConfigError, OutputHeadSnapshot, listed_modes,
+};
 
 #[derive(Debug)]
 pub(crate) enum BackendOutputConfigError {

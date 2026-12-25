@@ -100,7 +100,7 @@ impl State {
     pub(super) fn ipc_outputs(&self) -> Result<Vec<OutputSnapshot>, IpcError> {
         let outputs = self.output_management_snapshot();
         bounded_count(outputs.len(), sweets_ipc::MAX_OUTPUTS, "outputs")?;
-        outputs.iter().map(output_snapshot).collect()
+        Ok(outputs.iter().map(output_snapshot).collect())
     }
 
     pub(super) fn ipc_output(&self, output: OutputId) -> Result<OutputSnapshot, IpcError> {
@@ -110,7 +110,7 @@ impl State {
             .iter()
             .find(|snapshot| snapshot.name == output.0)
             .ok_or_else(|| IpcError::new(ErrorCode::NotFound, "output ID was not found"))?;
-        output_snapshot(snapshot)
+        Ok(output_snapshot(snapshot))
     }
 
     pub(super) fn ipc_workspaces(&self) -> Result<Vec<WorkspaceSnapshot>, IpcError> {
@@ -1023,20 +1023,20 @@ fn rule_position_snapshot(position: sweets_config::RulePosition) -> RulePosition
     }
 }
 
-fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcError> {
-    bounded_count(
-        snapshot.modes.len(),
+fn output_snapshot(snapshot: &OutputHeadSnapshot) -> OutputSnapshot {
+    let (modes, _) = crate::backend::listed_modes(
+        &snapshot.modes,
+        snapshot.current_mode,
         sweets_ipc::MAX_MODES_PER_OUTPUT,
-        "output modes",
-    )?;
-    Ok(OutputSnapshot {
+    );
+    OutputSnapshot {
         id: OutputId(bounded(&snapshot.name)),
         description: bounded(&snapshot.description),
         make: bounded(&snapshot.make),
         model: bounded(&snapshot.model),
         serial_number: bounded(&snapshot.serial_number),
         physical_size_mm: snapshot.physical_size_mm,
-        modes: snapshot.modes.iter().copied().map(mode_snapshot).collect(),
+        modes: modes.into_iter().map(mode_snapshot).collect(),
         enabled: snapshot.enabled,
         powered: snapshot.powered,
         current_mode: mode_snapshot(snapshot.current_mode),
@@ -1053,7 +1053,7 @@ fn output_snapshot(snapshot: &OutputHeadSnapshot) -> Result<OutputSnapshot, IpcE
         hdr: snapshot.hdr,
         sdr_brightness: snapshot.hdr.then(|| snapshot.sdr_brightness.nits()),
         scanout_format: snapshot.scanout_format.map(format_name),
-    })
+    }
 }
 
 /// the readable name of the formats Sweets scans out, the four-character code otherwise
