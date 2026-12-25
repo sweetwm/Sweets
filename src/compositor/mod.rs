@@ -1036,19 +1036,27 @@ impl State {
                 .map_err(calloop::Error::from)
                 .context("registering a force-close deadline")?;
         }
-        for (source, context) in self.take_pending_security_contexts() {
-            let sandbox =
-                sweets_config::SandboxIdentity::new(context.sandbox_engine, context.app_id);
-            loop_handle
-                .insert_source(source, move |stream, _, state| {
+        for pending in self.take_pending_security_contexts() {
+            let sandbox = sweets_config::SandboxIdentity::new(
+                pending.context.sandbox_engine,
+                pending.context.app_id,
+            );
+            let registered = listener::register_listener_source(
+                loop_handle,
+                "security-context",
+                pending.source,
+                pending.slot,
+                move |stream, state: &mut State| {
                     trace!(?sandbox, "accepted restricted security-context client");
                     let data = state.new_restricted_connection_data(&stream, sandbox.clone());
                     if let Err(error) = state.display_handle.insert_client(stream, Arc::new(data)) {
                         error!(%error, "failed to register restricted Wayland client");
                     }
-                })
-                .map_err(calloop::Error::from)
-                .context("registering a security-context listener")?;
+                },
+            );
+            if let Err(error) = registered {
+                warn!(%error, "discarded a security-context listener that could not be registered");
+            }
         }
         for pending in self.take_pending_dmabuf_imports() {
             if self.backend.import_dmabuf(&pending.dmabuf) {

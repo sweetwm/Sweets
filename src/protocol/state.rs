@@ -32,7 +32,7 @@ use smithay::{
         pointer_warp::PointerWarpManager,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
-        security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
+        security_context::SecurityContextState,
         selection::{
             data_device::DataDeviceState,
             ext_data_control::DataControlState as ExtDataControlState,
@@ -324,7 +324,7 @@ impl State {
             output_power: output_power::OutputPowerState::new(display),
             pending_dmabuf_imports: Vec::new(),
             pending_security_contexts: Vec::new(),
-            security_context_count: 0,
+            security_context_slots: std::rc::Rc::new(()),
             enforced_permissions: config.permissions().clone(),
             shell: ShellState::new(config),
             layers: LayerScene::with_close_animation(
@@ -401,7 +401,7 @@ impl State {
 
     pub(crate) fn take_pending_security_contexts(
         &mut self,
-    ) -> Vec<(SecurityContextListenerSource, SecurityContext)> {
+    ) -> Vec<super::session::security::PendingSecurityContext> {
         std::mem::take(&mut self.pending_security_contexts)
     }
 

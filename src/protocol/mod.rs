@@ -27,7 +27,7 @@ use smithay::{
         pointer_warp::PointerWarpManager,
         presentation::PresentationState,
         relative_pointer::RelativePointerManagerState,
-        security_context::{SecurityContext, SecurityContextListenerSource, SecurityContextState},
+        security_context::SecurityContextState,
         selection::{
             data_device::DataDeviceState,
             ext_data_control::DataControlState as ExtDataControlState,
@@ -157,8 +157,9 @@ pub(crate) struct State {
     output_management: output_management::OutputManagementState,
     output_power: output_power::OutputPowerState,
     pending_dmabuf_imports: Vec<dmabuf::PendingDmabufImport>,
-    pending_security_contexts: Vec<(SecurityContextListenerSource, SecurityContext)>,
-    security_context_count: usize,
+    pending_security_contexts: Vec<session::security::PendingSecurityContext>,
+    /// one more reference exists for every open security-context listener
+    security_context_slots: std::rc::Rc<()>,
     /// the permission policy read at startup; a reload never replaces it
     enforced_permissions: sweets_config::PermissionPolicy,
     shell: ShellState,
