@@ -1,3 +1,6 @@
+// `println!` panics when the reader has gone; use `cli::print`
+#![deny(clippy::print_stdout)]
+
 use std::process::ExitCode;
 
 mod animation;
@@ -26,42 +29,38 @@ fn main() -> ExitCode {
     let command = match cli::parse() {
         Ok(command) => command,
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             return ExitCode::FAILURE;
         }
     };
 
     let socket = match command {
         cli::Command::Help => {
-            println!("{}", cli::help());
-            return ExitCode::SUCCESS;
+            return finish(cli::print(cli::help()));
         }
         cli::Command::Version => {
-            println!("sweets {}", env!("CARGO_PKG_VERSION"));
-            return ExitCode::SUCCESS;
+            return finish(cli::print(concat!("sweets ", env!("CARGO_PKG_VERSION"))));
         }
         cli::Command::SystemInfo { json } => {
             let info = system_info::local();
-            if json {
+            return finish(if json {
                 match serde_json::to_string(&info) {
-                    Ok(json) => println!("{json}"),
+                    Ok(json) => cli::print(json),
                     Err(error) => {
-                        eprintln!("failed to serialize system information: {error}");
+                        cli::report(format_args!(
+                            "failed to serialize system information: {error}"
+                        ));
                         return ExitCode::FAILURE;
                     }
                 }
             } else {
-                system_info::print(&info);
-            }
-            return ExitCode::SUCCESS;
+                cli::output(|out| system_info::write(out, &info))
+            });
         }
         cli::Command::CheckConfig(path) => return check_config(path),
         cli::Command::DumpConfigSchema => {
-            println!(
-                "{}",
-                sweets_config::config_schema(env!("CARGO_PKG_VERSION"))
-            );
-            return ExitCode::SUCCESS;
+            let schema = sweets_config::config_schema(env!("CARGO_PKG_VERSION"));
+            return finish(cli::print(schema));
         }
         cli::Command::InitConfig(path) => return init_config(path),
         cli::Command::Msg(arguments) => return ipc::client::run(arguments),
@@ -69,14 +68,14 @@ fn main() -> ExitCode {
     };
 
     if let Err(error) = logging::init() {
-        eprintln!("failed to initialize logging: {error}");
+        cli::report(format_args!("failed to initialize logging: {error}"));
         return ExitCode::FAILURE;
     }
 
     let backend = match backend::BackendMode::from_env() {
         Ok(backend) => backend,
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             return ExitCode::FAILURE;
         }
     };
@@ -95,11 +94,23 @@ fn main() -> ExitCode {
     }
 }
 
+fn finish(written: std::io::Result<()>) -> ExitCode {
+    match written {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            cli::report(format_args!("cannot write output: {error}"));
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn init_config(path: Option<std::path::PathBuf>) -> ExitCode {
     let explicit = path.is_some();
     match config::init::write(path) {
         Ok(path) => {
-            println!("created {}", path.display());
+            if let Err(error) = cli::print(format_args!("created {}", path.display())) {
+                return finish(Err(error));
+            }
             let check = if explicit {
                 cli::ConfigCheck::File(path)
             } else {
@@ -108,7 +119,7 @@ fn init_config(path: Option<std::path::PathBuf>) -> ExitCode {
             check_config(check)
         }
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             ExitCode::FAILURE
         }
     }
@@ -118,7 +129,7 @@ fn check_config(check: cli::ConfigCheck) -> ExitCode {
     let backend = match backend::BackendMode::from_env() {
         Ok(backend) => backend.into(),
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             return ExitCode::FAILURE;
         }
     };
@@ -130,7 +141,7 @@ fn check_config(check: cli::ConfigCheck) -> ExitCode {
     let attempt = match attempt {
         Ok(attempt) => attempt,
         Err(error) => {
-            eprintln!("{error}");
+            cli::report(error);
             return ExitCode::FAILURE;
         }
     };
@@ -142,26 +153,23 @@ fn check_config(check: cli::ConfigCheck) -> ExitCode {
             if let Err(error) =
                 config::artwork::load(loaded.config(), loaded.path(), &mut Vec::new())
             {
-                eprintln!("{error}");
+                cli::report(error);
                 return ExitCode::FAILURE;
             }
             print_config_deprecation(loaded.config().window_rule_deprecation());
-            if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults {
-                println!(
-                    "configuration valid: {} (missing; defaults apply)",
-                    loaded.path().display()
-                );
+            let missing = if loaded.origin() == sweets_config::ConfigOrigin::MissingDefaults {
+                " (missing; defaults apply)"
             } else {
-                println!("configuration valid: {}", loaded.path().display());
-            }
-            println!(
-                "{}",
+                ""
+            };
+            finish(cli::print(format_args!(
+                "configuration valid: {}{missing}\n{}",
+                loaded.path().display(),
                 ConfigSources {
                     graph: attempt.source_graph(),
                     attempted: false,
                 }
-            );
-            ExitCode::SUCCESS
+            )))
         }
         Err(error) => report_config_failure(attempt.source_graph(), error),
     }
@@ -171,14 +179,11 @@ fn report_config_failure(
     graph: &sweets_config::ConfigSourceGraph,
     error: &sweets_config::ConfigError,
 ) -> ExitCode {
-    eprintln!(
-        "{}",
-        ConfigSources {
-            graph,
-            attempted: true,
-        }
-    );
-    eprintln!("{error}");
+    cli::report(ConfigSources {
+        graph,
+        attempted: true,
+    });
+    cli::report(error);
     ExitCode::FAILURE
 }
 
@@ -216,7 +221,7 @@ impl std::fmt::Display for ConfigSources<'_> {
 
 fn print_config_deprecation(deprecation: sweets_config::WindowRuleDeprecation) {
     if let Some(summary) = deprecation.summary() {
-        eprintln!("configuration warning: {summary}");
+        cli::report(format_args!("configuration warning: {summary}"));
     }
 }
 

@@ -77,7 +77,10 @@ fn write_new(path: &Path, contents: &[u8]) -> Result<(), InitError> {
     if let Err(error) = fs::remove_file(&temporary)
         && result.is_ok()
     {
-        eprintln!("could not remove {}: {error}", temporary.display());
+        crate::cli::report(format_args!(
+            "could not remove {}: {error}",
+            temporary.display()
+        ));
     }
     result
 }

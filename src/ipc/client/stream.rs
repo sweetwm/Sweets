@@ -9,6 +9,8 @@ use sweets_ipc::{
     RequestKind, ResponseData, decode_event, decode_response, encode_request,
 };
 
+use crate::cli;
+
 use super::{Error, connect, server_error, validate_response};
 
 pub(super) fn run(
@@ -32,27 +34,16 @@ pub(super) fn run(
         Outcome::Success(value) => Some(stream_boundary(value, &request.request)?),
         Outcome::Error(_) => None,
     };
-    let stdout = io::stdout();
-    let mut output = stdout.lock();
     if json {
-        writeln!(
-            output,
-            "{}",
-            serde_json::to_string(&response).map_err(Error::Serialize)?
-        )
-        .map_err(Error::Io)?;
+        cli::print(serde_json::to_string(&response).map_err(Error::Serialize)?)
     } else if identify {
-        writeln!(output, "Use a physical input device; press Ctrl+C to stop.")
-            .map_err(Error::Io)?;
+        cli::print("Use a physical input device; press Ctrl+C to stop.")
     } else if let Outcome::Success(value) = &response.outcome {
-        writeln!(
-            output,
-            "{}",
-            serde_json::to_string_pretty(value).map_err(Error::Serialize)?
-        )
-        .map_err(Error::Io)?;
+        cli::print(serde_json::to_string_pretty(value).map_err(Error::Serialize)?)
+    } else {
+        Ok(())
     }
-    output.flush().map_err(Error::Io)?;
+    .map_err(Error::Output)?;
     if let Outcome::Error(error) = &response.outcome {
         return Err(server_error(error.clone()));
     }
@@ -61,6 +52,7 @@ pub(super) fn run(
         Error::Protocol("successful stream response has no sequence boundary".to_owned())
     })?;
 
+    let mut output = io::stdout().lock();
     loop {
         let Some(frame) = reader.next(&mut stream, MAX_EVENT_BYTES)? else {
             return Ok(());
@@ -81,16 +73,16 @@ pub(super) fn run(
                 "{}",
                 serde_json::to_string(&event).map_err(Error::Serialize)?
             )
-            .map_err(Error::Io)?;
+            .map_err(Error::Output)?;
         } else {
             writeln!(
                 output,
                 "{}",
                 serde_json::to_string(&event.event).map_err(Error::Serialize)?
             )
-            .map_err(Error::Io)?;
+            .map_err(Error::Output)?;
         }
-        output.flush().map_err(Error::Io)?;
+        output.flush().map_err(Error::Output)?;
         if shutdown {
             return Ok(());
         }

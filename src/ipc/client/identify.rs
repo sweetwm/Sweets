@@ -33,7 +33,7 @@ pub(super) fn print_current(
         } else {
             writeln!(output, "{:?}: {:?}", input.id.0, input.name)
         }
-        .map_err(Error::Io),
+        .map_err(Error::Output),
         Outcome::Error(error) if error.code == ErrorCode::NotFound => Ok(()),
         Outcome::Error(error) => Err(server_error(error.clone())),
         _ => Err(Error::Protocol("expected input device snapshot".to_owned())),

@@ -1,4 +1,9 @@
-use std::{ffi::OsString, fmt, path::PathBuf};
+use std::{
+    ffi::OsString,
+    fmt::{self, Display},
+    io::{self, BufWriter, Write},
+    path::PathBuf,
+};
 
 pub(crate) enum Command {
     Run { socket: Option<String> },
@@ -76,6 +81,25 @@ fn parse_init_config(arguments: &[OsString]) -> Result<Command, Error> {
         }
         [_, extra, ..] | [extra] => Err(Error::Unexpected(extra.clone())),
     }
+}
+
+/// writes one command's output. A reader that has already gone, as in `| head -1`,
+/// is not an error; `println!` would panic there
+pub(crate) fn output(write: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<()> {
+    let mut out = BufWriter::new(io::stdout().lock());
+    match write(&mut out).and_then(|()| out.flush()) {
+        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        result => result,
+    }
+}
+
+pub(crate) fn print(text: impl Display) -> io::Result<()> {
+    output(|out| writeln!(out, "{text}"))
+}
+
+/// writes one line to stderr. If that fails there is nowhere left to report it
+pub(crate) fn report(text: impl Display) {
+    let _ = writeln!(io::stderr(), "{text}");
 }
 
 pub(crate) fn help() -> &'static str {
