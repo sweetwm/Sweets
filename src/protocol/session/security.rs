@@ -1,3 +1,5 @@
+use std::rc::Rc;
+
 use smithay::{
     reexports::wayland_server::Client,
     wayland::security_context::{
@@ -11,7 +13,16 @@ use crate::compositor::xwayland::InternalXWaylandIdentity;
 use crate::protocol::{ConnectionData, State, responsiveness::ClientProcess};
 use smithay::xwayland::XWaylandClientData;
 
+/// open listeners at once; a closed one gives its place back
 const SECURITY_CONTEXT_LIMIT: usize = 16;
+
+/// a committed security context that is not listening yet
+pub(crate) struct PendingSecurityContext {
+    pub(crate) source: SecurityContextListenerSource,
+    pub(crate) context: SecurityContext,
+    /// counts toward `SECURITY_CONTEXT_LIMIT` until it is dropped
+    pub(crate) slot: Rc<()>,
+}
 
 pub(in crate::protocol) fn client_is_unrestricted(client: &Client) -> bool {
     client
@@ -108,12 +119,19 @@ fn protocol_names(set: PermissionSet) -> String {
 
 impl SecurityContextHandler for State {
     fn context_created(&mut self, source: SecurityContextListenerSource, context: SecurityContext) {
-        if self.security_context_count == SECURITY_CONTEXT_LIMIT {
-            warn!("discarded security-context listener because the session limit was reached");
+        // the state holds one reference itself
+        if Rc::strong_count(&self.security_context_slots) > SECURITY_CONTEXT_LIMIT {
+            warn!(
+                limit = SECURITY_CONTEXT_LIMIT,
+                "discarded security-context listener because too many are open"
+            );
             return;
         }
-        self.security_context_count += 1;
-        self.pending_security_contexts.push((source, context));
+        self.pending_security_contexts.push(PendingSecurityContext {
+            source,
+            context,
+            slot: Rc::clone(&self.security_context_slots),
+        });
     }
 }
 
