@@ -114,6 +114,8 @@ pub(crate) struct State {
     runtime: Option<Box<crate::compositor::RuntimeData>>,
     compositor: SmithayCompositorState,
     shm: ShmState,
+    /// what clients are told, because Smithay keeps its own list private
+    shm_formats: Vec<smithay::reexports::wayland_server::protocol::wl_shm::Format>,
     xdg_shell: XdgShellState,
     xdg_foreign: XdgForeignState,
     layer_shell: WlrLayerShellState,

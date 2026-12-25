@@ -41,7 +41,6 @@ use smithay::{
         },
         shell::wlr_layer::WlrLayerShellState,
         shell::xdg::{XdgShellState, decoration::XdgDecorationState, dialog::XdgDialogState},
-        shm::ShmState,
         single_pixel_buffer::SinglePixelBufferState,
         viewporter::ViewporterState,
         xdg_activation::XdgActivationState,
@@ -261,7 +260,8 @@ impl State {
         Ok(Self {
             runtime: None,
             compositor: SmithayCompositorState::new::<Self>(display),
-            shm: ShmState::new::<Self>(display, []),
+            shm: super::surface::shm::create_global(display),
+            shm_formats: Vec::new(),
             xdg_shell: XdgShellState::new_with_capabilities::<Self>(
                 display,
                 [
