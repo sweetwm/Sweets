@@ -12,7 +12,7 @@ use std::{
 };
 
 use calloop::{
-    Dispatcher, Interest, LoopHandle, Mode, PostAction, RegistrationToken,
+    Dispatcher, Interest, LoopHandle, Mode, RegistrationToken,
     generic::Generic,
     timer::{TimeoutAction, Timer},
 };
@@ -21,13 +21,15 @@ use nix::sys::socket::{getsockopt, sockopt::PeerCredentials};
 use nix::unistd::geteuid;
 use tracing::{debug, warn};
 
-use crate::compositor::State;
+use crate::compositor::{
+    State,
+    listener::{accept_unix, register_listener},
+};
 
 use super::IpcConnection;
 use super::{delivery::Client, events::EventTracker, replay::ReplayLog};
 
 const MAX_CLIENTS: usize = 32;
-const MAX_ACCEPTS_PER_WAKE: usize = 8;
 const CLIENT_IDLE_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) struct IpcServer {
@@ -66,17 +68,15 @@ impl IpcServer {
             device: metadata.dev(),
             inode: metadata.ino(),
         };
-        let accept_handle = handle.clone();
-        let listener_token = handle
-            .insert_source(
-                Generic::new(listener, Interest::READ, Mode::Level),
-                move |_, listener, state| {
-                    state.ipc.accept_ready(listener, &accept_handle);
-                    Ok(PostAction::Continue)
-                },
-            )
-            .map_err(calloop::Error::from)
-            .map_err(io::Error::other)?;
+        let client_handle = handle.clone();
+        let listener_token = register_listener(
+            handle,
+            "ipc",
+            listener,
+            accept_unix,
+            move |stream, state: &mut State| state.ipc.admit(stream, &client_handle),
+        )
+        .map_err(io::Error::other)?;
         Ok(Self {
             socket: Some(guard),
             listener_token: Some(listener_token),
@@ -160,31 +160,21 @@ impl IpcServer {
         }
     }
 
-    fn accept_ready(&mut self, listener: &UnixListener, handle: &LoopHandle<'static, State>) {
-        for _ in 0..MAX_ACCEPTS_PER_WAKE {
-            let (stream, _) = match listener.accept() {
-                Ok(connection) => connection,
-                Err(error) if error.kind() == io::ErrorKind::WouldBlock => return,
-                Err(error) => {
-                    warn!(%error, "failed to accept an IPC client");
-                    return;
-                }
-            };
-            if self.clients.len() >= MAX_CLIENTS {
-                warn!("rejected IPC client because the connection limit is full");
-                continue;
-            }
-            if !peer_is_owner(&stream) {
-                warn!("rejected IPC client with a different peer uid");
-                continue;
-            }
-            if let Err(error) = stream.set_nonblocking(true) {
-                warn!(%error, "failed to make IPC client nonblocking");
-                continue;
-            }
-            if let Err(error) = self.register_client(stream, handle) {
-                warn!(%error, "failed to register IPC client");
-            }
+    fn admit(&mut self, stream: UnixStream, handle: &LoopHandle<'static, State>) {
+        if self.clients.len() >= MAX_CLIENTS {
+            warn!("rejected IPC client because the connection limit is full");
+            return;
+        }
+        if !peer_is_owner(&stream) {
+            warn!("rejected IPC client with a different peer uid");
+            return;
+        }
+        if let Err(error) = stream.set_nonblocking(true) {
+            warn!(%error, "failed to make IPC client nonblocking");
+            return;
+        }
+        if let Err(error) = self.register_client(stream, handle) {
+            warn!(%error, "failed to register IPC client");
         }
     }
 

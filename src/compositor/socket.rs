@@ -13,14 +13,17 @@ use std::{
     sync::Arc,
 };
 
-use calloop::{Interest, LoopHandle, Mode, PostAction, RegistrationToken, generic::Generic};
+use calloop::{LoopHandle, RegistrationToken};
 use rustix::fs::{FlockOperation, flock};
-use smithay::wayland::socket::ListeningSocketSource;
+use smithay::reexports::wayland_server::ListeningSocket;
 use tracing::{debug, info, warn};
 
 use crate::ipc::IpcServer;
 
-use super::{ResultContext, RuntimeError, State};
+use super::{
+    ResultContext, RuntimeError, State,
+    listener::{accept_unix, register_listener},
+};
 
 pub(super) struct NamedSocket {
     name: OsString,
@@ -80,28 +83,30 @@ pub(super) fn register_wayland_socket(
 ) -> Result<(OsString, RegistrationToken), RuntimeError> {
     let (name, registration) = if let Some(socket) = named {
         let name = socket.name.clone();
-        let registration = handle
-            .insert_source(
-                Generic::new(socket, Interest::READ, Mode::Level),
-                |_, socket, state| loop {
-                    match socket.listener.accept() {
-                        Ok((stream, _)) => accept_client(stream, state),
-                        Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
-                            break Ok(PostAction::Continue);
-                        }
-                        Err(error) => break Err(error),
-                    }
-                },
-            )
-            .map_err(calloop::Error::from);
+        let registration = register_listener(
+            handle,
+            "wayland",
+            socket,
+            |socket| accept_unix(&socket.listener),
+            accept_client,
+        );
         (name, registration)
     } else {
-        let socket = ListeningSocketSource::new_auto()
+        // wayland-0 is left out: a client without a display name could pick the wrong compositor
+        let socket = ListeningSocket::bind_auto("wayland", 1..33)
             .context("creating an automatically named Wayland socket")?;
-        let name = socket.socket_name().to_os_string();
-        let registration = handle
-            .insert_source(socket, |stream, _, state| accept_client(stream, state))
-            .map_err(calloop::Error::from);
+        let name = socket
+            .socket_name()
+            .expect("an automatic socket has a name")
+            .to_os_string();
+        info!(?name, "created Wayland socket");
+        let registration = register_listener(
+            handle,
+            "wayland",
+            socket,
+            ListeningSocket::accept,
+            accept_client,
+        );
         (name, registration)
     };
     Ok((
