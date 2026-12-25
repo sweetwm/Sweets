@@ -238,6 +238,8 @@ impl State {
         self.remember_current_keyboard_layout();
         self.suspend_pointer_interactions(PointerSuspension::SessionLock, InputTime::now());
         self.cancel_active_grabs();
+        self.release_pointer_for_lock();
+        self.release_virtual_keyboards_for_lock();
         self.set_cursor_image(CursorImageStatus::default_named());
         self.suspend_session_lock_input_method();
         self.suspend_capture_for_lock();
@@ -246,6 +248,14 @@ impl State {
         keyboard.set_focus(self, None, SERIAL_COUNTER.next_serial());
         self.update_keyboard_focus();
         self.repair_pointer();
+        self.count_powered_off_outputs_as_secure();
+        self.redraw_requested = true;
+        if self.session_lock.confirm_if_secure() {
+            info!("confirmed output-less session lock");
+        }
+    }
+
+    fn count_powered_off_outputs_as_secure(&mut self) {
         let powered_off = self
             .session_lock
             .outputs
@@ -255,10 +265,6 @@ impl State {
             .collect::<Vec<_>>();
         for output_name in powered_off {
             let _ = self.session_lock.output_power_changed(&output_name, false);
-        }
-        self.redraw_requested = true;
-        if self.session_lock.confirm_if_secure() {
-            info!("confirmed output-less session lock");
         }
     }
 }
@@ -277,6 +283,10 @@ impl SessionLockHandler for State {
             LockRequest::BeginSecure => self.enter_secure_lock(),
             LockRequest::Replaced => {
                 info!("accepted replacement session locker over secure covers");
+                self.count_powered_off_outputs_as_secure();
+                if self.session_lock.confirm_if_secure() {
+                    info!("confirmed replacement session locker");
+                }
                 self.update_keyboard_focus();
                 self.repair_pointer();
                 self.redraw_requested = true;
