@@ -7,6 +7,7 @@ mod gaming;
 mod hot_corner;
 mod ipc;
 mod lid;
+pub(crate) mod listener;
 mod native;
 mod native_recovery;
 mod outputs;
