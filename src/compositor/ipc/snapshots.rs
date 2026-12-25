@@ -512,6 +512,8 @@ pub(super) fn capabilities() -> Capabilities {
             "scratchpad_toggle",
             "scratchpad_release",
             "toggle_floating",
+            "raise_floating",
+            "lower_floating",
             "set_window_floating",
             "set_window_pinned",
             "set_window_urgent",
@@ -531,6 +533,8 @@ pub(super) fn capabilities() -> Capabilities {
             "cycle_master_position",
             "resize_focused",
             "reload",
+            "set_gaming_mode",
+            "toggle_gaming_mode",
             "set_debug_damage",
             "output_power",
             "output_transform",
@@ -1118,6 +1122,39 @@ mod tests {
         capabilities, layer_snapshot, opening_policy_snapshot, select_window_icon_buffer,
         validate_batch,
     };
+
+    /// every name a wire enum accepts, as serde lists them when it refuses an unknown one
+    fn accepted<T: serde::de::DeserializeOwned>() -> Vec<String> {
+        let error = serde_json::from_str::<T>("\"no_such_name\"")
+            .err()
+            .expect("an invented name is refused")
+            .to_string();
+        let names = error.split('`').skip(3).step_by(2);
+        names.map(str::to_owned).collect()
+    }
+
+    fn sorted(mut names: Vec<String>) -> Vec<String> {
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn version_lists_every_action_and_query_the_wire_accepts() {
+        let listed = capabilities();
+        assert_eq!(
+            sorted(listed.actions),
+            sorted(accepted::<sweets_ipc::Action>())
+        );
+
+        // actions have their own list, so `action` itself is in none
+        let mut requests = listed.queries;
+        requests.extend(listed.streams);
+        requests.push("action".to_owned());
+        assert_eq!(
+            sorted(requests),
+            sorted(accepted::<sweets_ipc::RequestKind>())
+        );
+    }
 
     #[test]
     fn layer_snapshot_explains_resolved_rule_and_blur_gate() {
