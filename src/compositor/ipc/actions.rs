@@ -418,6 +418,7 @@ impl State {
         let views = self.ipc_view_snapshots();
         ActionFingerprint {
             focused: views.iter().any(|view| view.active),
+            selected_output: self.selected_output_name().map(str::to_owned),
             special: (
                 self.special_workspace_visible(),
                 self.special_workspace_output_name().map(str::to_owned),
@@ -437,6 +438,7 @@ impl State {
                     maximized: view.maximized,
                     minimized: view.minimized,
                     fullscreen: view.fullscreen,
+                    windowed_fullscreen: view.windowed_fullscreen,
                 })
                 .collect(),
             workspaces: self
@@ -467,6 +469,7 @@ impl State {
 #[derive(PartialEq)]
 struct ActionFingerprint {
     focused: bool,
+    selected_output: Option<String>,
     special: (bool, Option<String>),
     views: Vec<WindowFingerprint>,
     workspaces: Vec<WorkspaceFingerprint>,
@@ -492,6 +495,7 @@ struct WindowFingerprint {
     maximized: bool,
     minimized: bool,
     fullscreen: bool,
+    windowed_fullscreen: bool,
 }
 
 impl From<Direction> for DesktopDirection {
