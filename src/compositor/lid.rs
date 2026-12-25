@@ -41,14 +41,14 @@ impl State {
         } else {
             PanelPolicy::Unchanged
         };
-        if !self.backend.set_panel_policy(policy) {
+        // a paused session cannot drive outputs; activation applies the policy
+        if !self.backend.set_panel_policy(policy) || !self.backend.rendering_active() {
             return;
         }
+        // a failed change still synchronizes, because the rollback can add or lose an output
         if let Err(error) = self.backend.refresh_panel_outputs() {
             warn!(%error, "failed to apply the lid's output policy");
-            return;
-        }
-        if self.backend.panels_kept_as_last_output() {
+        } else if self.backend.panels_kept_as_last_output() {
             info!("the lid is shut but its panel is the only output left; keeping it on");
         } else {
             info!(?policy, "applied the lid's output policy");
