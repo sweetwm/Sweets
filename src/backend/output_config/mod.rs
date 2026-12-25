@@ -19,6 +19,38 @@ pub(crate) struct AdvertisedMode {
     pub(crate) preferred: bool,
 }
 
+impl AdvertisedMode {
+    fn same_timing(self, other: Self) -> bool {
+        self.size == other.size && self.refresh_millihertz == other.refresh_millihertz
+    }
+}
+
+/// the distinct modes in advertised order, at most `limit`, and how many were cut.
+/// Kernel lists repeat a mode per aspect ratio, and long ones end with the smallest
+/// modes, so the cut drops the last ones but never a preferred or the current mode
+pub(crate) fn listed_modes(
+    modes: &[AdvertisedMode],
+    current: AdvertisedMode,
+    limit: usize,
+) -> (Vec<AdvertisedMode>, usize) {
+    let mut listed: Vec<AdvertisedMode> = Vec::with_capacity(modes.len());
+    for mode in modes {
+        match listed.iter_mut().find(|known| known.same_timing(*mode)) {
+            Some(known) => known.preferred |= mode.preferred,
+            None => listed.push(*mode),
+        }
+    }
+    let cut = listed.len().saturating_sub(limit);
+    for _ in 0..cut {
+        let last = listed
+            .iter()
+            .rposition(|mode| !mode.preferred && !mode.same_timing(current))
+            .unwrap_or(listed.len() - 1);
+        listed.remove(last);
+    }
+    (listed, cut)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct OutputHeadSnapshot {
     pub(crate) name: String,
@@ -429,8 +461,35 @@ mod tests {
 
     use super::{
         AdvertisedMode, ConnectedOutput, OutputConfigError, OutputIdentity, PanelOutcome,
-        PanelPolicy, ResolvedOutputs, logical_output_size, resolve_desired_outputs,
+        PanelPolicy, ResolvedOutputs, listed_modes, logical_output_size, resolve_desired_outputs,
     };
+
+    #[test]
+    fn listed_modes_merge_duplicates_and_keep_the_current_mode_when_cut() {
+        let mode = |width, preferred| AdvertisedMode {
+            size: (width, 480),
+            refresh_millihertz: 60_000,
+            preferred,
+        };
+        // the repeat carries the preferred flag, as one aspect ratio of a pair can
+        let doubled = [mode(900, false), mode(900, true), mode(800, false)];
+        assert_eq!(
+            listed_modes(&doubled, mode(800, false), 2),
+            (vec![mode(900, true), mode(800, false)], 0)
+        );
+
+        let long = [
+            mode(900, false),
+            mode(800, false),
+            mode(700, false),
+            mode(600, true),
+            mode(500, false),
+        ];
+        assert_eq!(
+            listed_modes(&long, mode(500, true), 3),
+            (vec![mode(900, false), mode(600, true), mode(500, false)], 2)
+        );
+    }
 
     fn modes() -> Vec<AdvertisedMode> {
         vec![
