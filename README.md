@@ -37,7 +37,8 @@ https://github.com/user-attachments/assets/9aed235b-bfbf-4138-8508-a634eaaed3b3
 - **Screen sharing** - per-window capture, hide private apps from captures
 - **XWayland** - run X11 apps and games side by side (EXPERIMENTAL)
 - **IPC** - control Sweets and subscribe to events from scripts and bars
-- **HDR10** - experimental HDR output (EXPERIMENTAL)
+- **HDR10** - high dynamic range output (EXPERIMENTAL)
+- **Tearing** - tearing for lower latency in fullscreen apps (EXPERIMENTAL)
 - **No systemd required** - works with any init or session setup
 
 ## Install
