@@ -35,6 +35,7 @@ nix = { version = "0.31.3", default-features = false, features = [
     "process",
     "signal",
     "socket",
+    "uio",
     "user",
 ] }
 rand = "0.10.4"

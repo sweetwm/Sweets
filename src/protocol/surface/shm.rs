@@ -9,7 +9,7 @@ use smithay::{
 };
 use tracing::warn;
 
-use crate::protocol::{State, client_file::mappable_client_file};
+use crate::protocol::{State, client_file::local_client_file};
 
 #[derive(Debug)]
 pub(in crate::protocol) struct CheckedShm;
@@ -55,7 +55,7 @@ impl Dispatch2<WlShm, State> for CheckedShm {
         data_init: &mut DataInit<'_, State>,
     ) {
         let request = match request {
-            Request::CreatePool { id, fd, size } => match mappable_client_file(fd) {
+            Request::CreatePool { id, fd, size } => match local_client_file(fd) {
                 Ok(fd) => Request::CreatePool { id, fd, size },
                 Err(error) => {
                     warn!(%error, "refused a shared-memory pool");

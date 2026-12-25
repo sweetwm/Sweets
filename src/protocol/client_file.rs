@@ -13,6 +13,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(target_os = "linux")]
+use nix::fcntl::{FcntlArg, fcntl};
 use rustix::fs::fcntl_get_seals;
 use tracing::warn;
 
@@ -47,21 +49,22 @@ pub(in crate::protocol) fn read_client_file<T: Send + 'static>(
     READER.read(file, read)
 }
 
-/// gives back a file whose contents are going to be mapped. Reading a mapped page cannot be
-/// given up, so the file has to be in memory or on a local disk. A FUSE or network file
-/// system could stall the compositor for as long as it likes
+/// gives back a file that is safe to map, pass on and close on the event loop. All of that can
+/// wait on the file system and cannot be given up, so it has to be a pipe, in memory or on
+/// a local file system. FUSE or a network could stall the compositor for as long as it likes
 #[cfg(target_os = "linux")]
-pub(in crate::protocol) fn mappable_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
-    if fcntl_get_seals(&fd).is_ok() {
+pub(in crate::protocol) fn local_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
+    // like the seals, a pipe's size is known without asking a file system
+    if fcntl_get_seals(&fd).is_ok() || fcntl(&fd, FcntlArg::F_GETPIPE_SZ).is_ok() {
         return Ok(fd);
     }
     read_client_file(File::from(fd), |file| {
-        if on_local_disk(&file)? {
+        if is_local(&file)? {
             Ok(file.into())
         } else {
             Err(io::Error::new(
                 ErrorKind::Unsupported,
-                "it is neither in memory nor on a local disk",
+                "it is not on a local file system",
             ))
         }
     })
@@ -69,8 +72,8 @@ pub(in crate::protocol) fn mappable_client_file(fd: OwnedFd) -> io::Result<Owned
 
 /// an overlay is not in the list, because its layers can be on FUSE
 #[cfg(target_os = "linux")]
-fn on_local_disk(file: &File) -> io::Result<bool> {
-    const LOCAL: [u32; 7] = [
+fn is_local(file: &File) -> io::Result<bool> {
+    const LOCAL: [u32; 10] = [
         0xef53,      // ext2, ext3 and ext4
         0x9123_683e, // btrfs
         0x5846_5342, // XFS
@@ -78,13 +81,16 @@ fn on_local_disk(file: &File) -> io::Result<bool> {
         0x2fc1_2fc1, // ZFS
         0xca45_1a4e, // bcachefs
         0x8584_58f6, // ramfs, which has no seals
+        0x0102_1994, // tmpfs, for devices such as /dev/null
+        0x1cd1,      // terminals
+        0x534f_434b, // sockets
     ];
     Ok(LOCAL.contains(&(rustix::fs::fstatfs(file)?.f_type as u32)))
 }
 
 /// shortcut: FreeBSD accepts every file system, until fusefs and NFS matter there
 #[cfg(not(target_os = "linux"))]
-pub(in crate::protocol) fn mappable_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
+pub(in crate::protocol) fn local_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
     Ok(fd)
 }
 
@@ -234,11 +240,13 @@ mod tests {
     }
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_file_to_map_must_be_in_memory_or_on_a_local_disk() {
+    fn a_file_to_map_or_pass_on_must_be_local() {
         let memory = rustix::fs::memfd_create("test", rustix::fs::MemfdFlags::CLOEXEC);
-        assert!(super::mappable_client_file(memory.expect("memfd")).is_ok());
+        assert!(super::local_client_file(memory.expect("memfd")).is_ok());
+        let (quiet, _writer) = std::io::pipe().expect("pipe");
+        assert!(super::local_client_file(quiet.into()).is_ok());
         let elsewhere = File::open("/proc/self/status").expect("a file on procfs");
-        let error = super::mappable_client_file(elsewhere.into()).expect_err("refused");
+        let error = super::local_client_file(elsewhere.into()).expect_err("refused");
         // a busy machine can also run out of time, which refuses the file as well
         assert!(matches!(
             error.kind(),
