@@ -133,6 +133,17 @@ impl MonitorRule {
         self.position = None;
     }
 
+    /// returns this output to the backend's choice of mode and refresh rate
+    pub fn clear_mode(&mut self) {
+        self.mode = None;
+        self.refresh = None;
+    }
+
+    /// returns this output to the backend's choice of refresh rate
+    pub fn clear_refresh(&mut self) {
+        self.refresh = None;
+    }
+
     /// returns this validated rule with an explicit adaptive-sync request
     pub fn with_adaptive_sync(mut self, adaptive_sync: Option<AdaptiveSyncMode>) -> Self {
         self.adaptive_sync = adaptive_sync;

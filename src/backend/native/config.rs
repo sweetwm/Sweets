@@ -382,6 +382,10 @@ impl NativeBackend {
                         warn!(output, %error, "using immediate rendering for this monitor");
                         continue;
                     }
+                    if let Some(output) = reset_unsupported_mode(&mut rules, &error) {
+                        warn!(output, %error, "configured mode is unavailable; using an advertised one");
+                        continue;
+                    }
                     if let Some(output) = reset_overlapping_position(&mut rules, &error) {
                         warn!(output, %error, "using automatic placement for an overlapping output");
                         continue;
@@ -613,9 +617,34 @@ fn reset_overlapping_position<'a>(
     rule.connector()
 }
 
+/// drops the mode or refresh rate a different monitor on this connector lacks
+fn reset_unsupported_mode<'a>(
+    rules: &'a mut [sweets_config::MonitorRule],
+    error: &NativeBackendError,
+) -> Option<&'a str> {
+    let (output, keep_size) = match error {
+        NativeBackendError::OutputConfig(OutputConfigError::UnsupportedMode { output, .. }) => {
+            (output, false)
+        }
+        NativeBackendError::OutputConfig(OutputConfigError::UnsupportedRefresh {
+            output, ..
+        }) => (output, true),
+        _ => return None,
+    };
+    let rule = rules.iter_mut().find(|rule| {
+        rule.connector() == Some(output) && (rule.mode().is_some() || rule.refresh().is_some())
+    })?;
+    if keep_size {
+        rule.clear_refresh();
+    } else {
+        rule.clear_mode();
+    }
+    rule.connector()
+}
+
 /// a VT switch can revoke DRM mid-rebuild; that says nothing about what the
 /// monitor supports, so recovery must not degrade the rules for it
-fn lost_session_access(error: &NativeBackendError) -> bool {
+pub(super) fn lost_session_access(error: &NativeBackendError) -> bool {
     matches!(
         error,
         NativeBackendError::ConfigureOutput { source, .. } if source.is_session_access_loss()
@@ -736,7 +765,7 @@ mod tests {
         ConnectedOutput, NativeBackendError, OutputPlacementError, PanelPolicy,
         adaptive_sync_enabled, disable_adaptive_sync, lost_session_access, merge_monitor_rules,
         placements_for, reset_hdr, reset_overlapping_position, reset_rgb_range,
-        resolve_desired_outputs, validate_render_budgets,
+        reset_unsupported_mode, resolve_desired_outputs, validate_render_budgets,
     };
     use crate::backend::output_config::{AdvertisedMode, OutputConfigError, OutputIdentity};
 
@@ -992,5 +1021,82 @@ mod tests {
         assert!(!lost_session_access(&configure(
             std::io::ErrorKind::InvalidInput
         )));
+        // the builder can hide the refusal, so the device marks what it lost
+        assert!(lost_session_access(
+            &super::NativeBackendError::ConfigureOutput {
+                output: "DP-4".to_owned(),
+                source: super::super::error::ScanoutError::SessionAccessLost(Box::new(
+                    super::super::error::ScanoutError::Compositor("no supported format".into()),
+                )),
+            }
+        ));
+    }
+
+    #[test]
+    fn a_replaced_monitor_loses_only_the_mode_it_does_not_offer() {
+        let config = sweets_config::load_source(
+            std::path::Path::new("/test/sweets.lua"),
+            br#"
+                sweets.monitor("DP-1", { mode = { 2560, 1440 }, refresh_hz = 144, scale = 1.5 })
+                sweets.monitor("DP-2", { mode = { 1920, 1080 }, refresh_hz = 60 })
+            "#,
+        )
+        .expect("valid monitor rules");
+        let output = |name: &str, modes: &[((i32, i32), i32)]| ConnectedOutput {
+            name: name.to_owned(),
+            identity: OutputIdentity::default(),
+            physical_size_mm: (0, 0),
+            internal: false,
+            modes: modes
+                .iter()
+                .enumerate()
+                .map(|(index, &(size, refresh_millihertz))| AdvertisedMode {
+                    size,
+                    refresh_millihertz,
+                    preferred: index == 0,
+                })
+                .collect(),
+            adaptive_sync_supported: false,
+            rgb_range_supported: false,
+            hdr_supported: false,
+        };
+        let recover = |first: &[((i32, i32), i32)]| {
+            let connected = [
+                output("DP-1", first),
+                output("DP-2", &[((3840, 2160), 60_000), ((1920, 1080), 60_000)]),
+            ];
+            let mut rules = super::resolve_monitor_rules(&connected, config.monitor_rules());
+            let mut resets = 0;
+            loop {
+                match resolve_desired_outputs(&connected, &rules, PanelPolicy::Unchanged) {
+                    Ok(resolved) => return (resolved.desired, resets),
+                    Err(error) => {
+                        assert_eq!(
+                            reset_unsupported_mode(&mut rules, &NativeBackendError::from(error)),
+                            Some("DP-1")
+                        );
+                        resets += 1;
+                    }
+                }
+            }
+        };
+
+        // without the mode, the preferred one wins over a small one at the old refresh
+        let (desired, resets) = recover(&[((3840, 2160), 60_000), ((1280, 720), 144_000)]);
+        assert_eq!(resets, 1);
+        assert_eq!(desired[0].mode.size, (3840, 2160));
+        assert!((desired[0].scale.as_f64() - 1.5).abs() < f64::EPSILON);
+        assert_eq!(desired[1].mode.size, (1920, 1080));
+
+        // without only the refresh rate, the configured size stays
+        let (desired, resets) = recover(&[((3840, 2160), 60_000), ((2560, 1440), 60_000)]);
+        assert_eq!(resets, 1);
+        assert_eq!(desired[0].mode.size, (2560, 1440));
+
+        let (_, resets) = recover(&[((2560, 1440), 144_000)]);
+        assert_eq!(resets, 0);
+        let unrelated =
+            NativeBackendError::OutputConfig(OutputConfigError::NoModes("DP-1".to_owned()));
+        assert!(reset_unsupported_mode(&mut config.monitor_rules().to_vec(), &unrelated).is_none());
     }
 }

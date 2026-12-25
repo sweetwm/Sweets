@@ -15,6 +15,8 @@ pub(crate) enum ScanoutError {
     Renderer(BoxedError),
     DmabufFeedback(BoxedError),
     MissingRenderNode,
+    /// output construction failed after another session took DRM
+    SessionAccessLost(Box<Self>),
     Compositor(BoxedError),
     AdaptiveSync(BoxedError),
     AdaptiveSyncUnsupported,
@@ -41,6 +43,7 @@ impl fmt::Display for ScanoutError {
             );
         }
         let operation = match self {
+            Self::SessionAccessLost(_) => "building the output without DRM access",
             Self::CreateSurface(_) => "creating the DRM surface",
             Self::Gbm(_) => "creating the GBM device",
             Self::Egl(_) => "initializing EGL",
@@ -103,6 +106,7 @@ impl ScanoutError {
             | Self::DiscardInterruptedFrame(error)
             | Self::Reset(error)
             | Self::Power(error) => error,
+            Self::SessionAccessLost(error) => error.as_ref(),
             Self::Gbm(error)
             | Self::Egl(error)
             | Self::Renderer(error)
@@ -124,6 +128,9 @@ impl ScanoutError {
     }
 
     pub(super) fn is_session_access_loss(&self) -> bool {
+        if matches!(self, Self::SessionAccessLost(_)) {
+            return true;
+        }
         let mut source = Some(self.source_error());
         while let Some(error) = source {
             if error
