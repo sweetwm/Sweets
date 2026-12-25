@@ -211,6 +211,7 @@ impl CompositorHandler for State {
             self.leave_surface_outputs(surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
+            self.sync_workspace_protocol();
         }
         if repair_pointer {
             self.repair_pointer();

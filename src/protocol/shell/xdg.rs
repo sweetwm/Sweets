@@ -300,6 +300,7 @@ impl XdgShellHandler for State {
             self.leave_surface_outputs(&surface);
             self.repair_keyboard_focus();
             self.sync_foreign_toplevel_protocol();
+            self.sync_workspace_protocol();
             self.repair_pointer();
             self.redraw_requested |= was_visible;
         }

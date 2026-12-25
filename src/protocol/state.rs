@@ -431,6 +431,7 @@ impl State {
             if shell_removed || layer_removed {
                 self.redraw_requested = true;
                 self.repair_keyboard_focus();
+                self.sync_workspace_protocol();
             }
             self.repair_pointer();
         }
