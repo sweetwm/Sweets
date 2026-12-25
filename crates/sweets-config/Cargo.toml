@@ -1,6 +1,6 @@
 [package]
 name = "sweets-config"
-version = "0.15.0-beta.6"
+version = "0.16.0-beta.7"
 edition = "2024"
 rust-version = "1.85"
 authors = ["Nauris Steins"]
