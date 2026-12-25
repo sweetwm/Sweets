@@ -45,6 +45,13 @@ impl Client {
             .has_pending_output()
     }
 
+    fn has_pending_response(&self) -> bool {
+        self.dispatcher
+            .as_source_ref()
+            .get_ref()
+            .has_pending_response()
+    }
+
     pub(super) fn respond(&self, response: &sweets_ipc::Response) -> io::Result<()> {
         self.dispatcher
             .as_source_ref()
@@ -60,10 +67,12 @@ impl Client {
         if self.write_interest == enabled {
             return;
         }
-        self.dispatcher.as_source_mut().interest = if enabled {
-            Interest::BOTH
-        } else {
-            Interest::READ
+        let subscribed = self.dispatcher.as_source_ref().get_ref().is_subscribed();
+        self.dispatcher.as_source_mut().interest = match (enabled, subscribed) {
+            (true, true) => Interest::BOTH,
+            // a one-shot peer may half-close after its request, which would stay readable
+            (true, false) => Interest::WRITE,
+            (false, _) => Interest::READ,
         };
         self.write_interest = enabled;
         if let Err(error) = handle.update(&self.token) {
@@ -80,6 +89,7 @@ impl IpcServer {
         handle: &LoopHandle<'static, State>,
     ) {
         if let Some(client) = self.clients.remove(&id) {
+            // these fixed-shape replies are far below what an empty socket accepts
             if let Err(error) = client.respond(response) {
                 debug!(client_id = id, %error, "closed unreadable interactive IPC client");
             }
@@ -145,6 +155,25 @@ impl IpcServer {
         for id in &self.subscribers {
             if let Some(client) = self.clients.get_mut(id) {
                 client.set_write_interest(client.has_pending_output(), handle);
+                if !client.has_pending_response()
+                    && let Some(deadline) = client.take_deadline()
+                {
+                    handle.remove(deadline);
+                }
+            }
+        }
+    }
+
+    /// keeps a one-shot client until its reply is sent or its deadline expires
+    pub(crate) fn queue_reply(&mut self, id: u64) {
+        self.replying.insert(id);
+    }
+
+    /// must run outside client callbacks, which already borrow their dispatcher
+    pub(crate) fn watch_queued_replies(&mut self, handle: &LoopHandle<'static, State>) {
+        for id in self.replying.drain() {
+            if let Some(client) = self.clients.get_mut(&id) {
+                client.set_write_interest(true, handle);
             }
         }
     }
@@ -164,6 +193,7 @@ impl IpcServer {
             debug!(client_id = id, "closed IPC client during shutdown");
         }
         self.subscribers.clear();
+        self.replying.clear();
         self.activity_subscribers.clear();
         if let Some(token) = self.activity_timer.take() {
             handle.remove(token);

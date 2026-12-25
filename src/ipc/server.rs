@@ -35,6 +35,8 @@ pub(crate) struct IpcServer {
     pub(super) listener_token: Option<RegistrationToken>,
     pub(super) clients: HashMap<u64, Client>,
     pub(super) subscribers: HashSet<u64>,
+    /// one-shot clients whose reply still needs write interest
+    pub(super) replying: HashSet<u64>,
     pub(super) events: EventTracker,
     pub(super) replay: ReplayLog,
     pub(crate) activity: super::activity::InputActivity,
@@ -80,6 +82,7 @@ impl IpcServer {
             listener_token: Some(listener_token),
             clients: HashMap::new(),
             subscribers: HashSet::new(),
+            replying: HashSet::new(),
             events: EventTracker::default(),
             replay: ReplayLog::default(),
             activity: super::activity::InputActivity::default(),
@@ -114,6 +117,7 @@ impl IpcServer {
             listener_token: None,
             clients: HashMap::new(),
             subscribers: HashSet::new(),
+            replying: HashSet::new(),
             events: EventTracker::default(),
             replay: ReplayLog::default(),
             activity: super::activity::InputActivity::default(),
@@ -134,6 +138,7 @@ impl IpcServer {
 
     pub(crate) fn close_client(&mut self, id: u64) {
         self.clients.remove(&id);
+        self.replying.remove(&id);
         self.activity_subscribers.remove(&id);
         self.refresh_activity_interest();
         let was_subscriber = self.subscribers.remove(&id);
@@ -208,7 +213,7 @@ impl IpcServer {
             move |_, _, state| {
                 timeout_handle.remove(client_token);
                 state.ipc.close_client(id);
-                debug!(client_id = id, "evicted idle IPC client");
+                debug!(client_id = id, "evicted IPC client at its deadline");
                 TimeoutAction::Drop
             },
         ) {

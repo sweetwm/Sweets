@@ -83,15 +83,15 @@ impl IpcConnection {
         }
     }
 
+    /// sends what the socket accepts now and keeps the rest for [`Self::flush_output`]
     pub(crate) fn send_response(&self, response: &Response) -> io::Result<()> {
-        let encoded = response_bytes(response)?;
-        match send_bytes(self.stream.as_raw_fd(), &encoded)? {
-            encoded_len if encoded_len == encoded.len() => Ok(()),
-            _ => Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                "IPC peer is not reading its response",
-            )),
-        }
+        let frame = Arc::from(response_bytes(response)?);
+        self.output.borrow_mut().response = Some(PendingFrame { frame, offset: 0 });
+        self.flush_output()
+    }
+
+    pub(crate) fn has_pending_response(&self) -> bool {
+        self.output.borrow().response.is_some()
     }
 
     pub(crate) fn subscribe(&self, filters: Vec<EventFilter>) {
@@ -118,7 +118,8 @@ impl IpcConnection {
     }
 
     pub(crate) fn has_pending_output(&self) -> bool {
-        !self.output.borrow().frames.is_empty()
+        let output = self.output.borrow();
+        output.response.is_some() || !output.frames.is_empty()
     }
 }
 
@@ -152,6 +153,9 @@ pub(crate) enum ConnectionRead {
 
 #[derive(Default)]
 struct OutputQueue {
+    /// one reply of at most `MAX_RESPONSE_BYTES`, sent before any event and
+    /// outside the subscriber queue limit
+    response: Option<PendingFrame>,
     frames: VecDeque<PendingFrame>,
     bytes: usize,
 }
@@ -174,14 +178,21 @@ impl OutputQueue {
     }
 
     fn flush(&mut self, fd: std::os::fd::RawFd) -> io::Result<()> {
+        while let Some(pending) = &mut self.response {
+            if pending.send(fd)? == 0 {
+                return Ok(());
+            }
+            if pending.is_sent() {
+                self.response = None;
+            }
+        }
         while let Some(pending) = self.frames.front_mut() {
-            let written = send_bytes(fd, &pending.frame[pending.offset..])?;
+            let written = pending.send(fd)?;
             if written == 0 {
                 return Ok(());
             }
-            pending.offset += written;
             self.bytes = self.bytes.saturating_sub(written);
-            if pending.offset == pending.frame.len() {
+            if pending.is_sent() {
                 self.frames.pop_front();
             }
         }
@@ -192,6 +203,18 @@ impl OutputQueue {
 struct PendingFrame {
     frame: Arc<[u8]>,
     offset: usize,
+}
+
+impl PendingFrame {
+    fn send(&mut self, fd: std::os::fd::RawFd) -> io::Result<usize> {
+        let written = send_bytes(fd, &self.frame[self.offset..])?;
+        self.offset += written;
+        Ok(written)
+    }
+
+    fn is_sent(&self) -> bool {
+        self.offset == self.frame.len()
+    }
 }
 
 fn send_bytes(fd: std::os::fd::RawFd, bytes: &[u8]) -> io::Result<usize> {
@@ -213,10 +236,10 @@ fn send_bytes(fd: std::os::fd::RawFd, bytes: &[u8]) -> io::Result<usize> {
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, os::unix::net::UnixStream, rc::Rc, sync::Arc};
+    use std::{cell::RefCell, io::Read, os::unix::net::UnixStream, rc::Rc, sync::Arc};
 
     use sweets_ipc::{
-        ErrorCode, LayoutKind, MasterPosition, Outcome, OutputId, Response, ResponseData,
+        ErrorCode, IpcError, LayoutKind, MasterPosition, Outcome, OutputId, Response, ResponseData,
         WorkspaceId, WorkspaceSnapshot, decode_response,
     };
 
@@ -235,6 +258,41 @@ mod tests {
             .enqueue_event(Arc::from(vec![0_u8; half]))
             .unwrap_or_else(|error| panic!("second bounded frame must queue: {error}"));
         assert!(connection.enqueue_event(Arc::from([0_u8])).is_err());
+    }
+
+    #[test]
+    fn slow_reader_receives_a_whole_reply_before_queued_events() {
+        let (stream, mut peer) = UnixStream::pair().expect("socket pair");
+        let connection = IpcConnection::new(stream, 1, Rc::new(RefCell::new(None)));
+        let padded = |padding| {
+            Response::error(
+                7,
+                IpcError::new(ErrorCode::LimitExceeded, "x".repeat(padding)),
+            )
+        };
+        let empty = response_bytes(&padded(0)).expect("frame").len();
+        let response = padded(sweets_ipc::MAX_RESPONSE_BYTES - empty);
+        let expected = response_bytes(&response).expect("frame");
+        assert_eq!(expected.len(), sweets_ipc::MAX_RESPONSE_BYTES);
+
+        connection.send_response(&response).expect("reply starts");
+        assert!(connection.has_pending_response());
+        let event = Arc::from(vec![b'e'; sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES]);
+        connection
+            .enqueue_event(event)
+            .expect("the reply does not use the event budget");
+
+        let mut received = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        let total = expected.len() + sweets_ipc::MAX_SUBSCRIBER_QUEUE_BYTES;
+        while received.len() < total {
+            let read = peer.read(&mut chunk).expect("peer reads");
+            received.extend_from_slice(&chunk[..read]);
+            connection.flush_output().expect("output drains");
+        }
+        assert!(!connection.has_pending_output());
+        assert!(received.starts_with(&expected));
+        assert!(received[expected.len()..].iter().all(|byte| *byte == b'e'));
     }
 
     #[test]

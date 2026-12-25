@@ -74,6 +74,10 @@ impl State {
         if readiness.error {
             return Ok(self.remove_ipc_connection(connection, handle));
         }
+        if connection.has_pending_response() {
+            let flushed = connection.flush_output();
+            return Ok(self.finish_reply(connection, flushed, handle));
+        }
         let response = match connection.read_request() {
             ConnectionRead::Pending => return Ok(PostAction::Continue),
             ConnectionRead::Request(request) => {
@@ -99,9 +103,7 @@ impl State {
                                 Err(error) => {
                                     debug!(?error, ?kind, "refused deferred IPC request");
                                     let response = Response::error(request.id, error);
-                                    let action = self.remove_ipc_connection(connection, handle);
-                                    let _ = connection.send_response(&response);
-                                    return Ok(action);
+                                    return Ok(self.reply_once(connection, &response, handle));
                                 }
                             }
                         }
@@ -136,11 +138,7 @@ impl State {
                 Response::error(0, IpcError::new(ErrorCode::InvalidFrame, bounded(&message)))
             }
         };
-        let action = self.remove_ipc_connection(connection, handle);
-        if let Err(error) = connection.send_response(&response) {
-            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
-        }
-        Ok(action)
+        Ok(self.reply_once(connection, &response, handle))
     }
 
     fn subscribe(
@@ -170,11 +168,7 @@ impl State {
             }
             Err(error) => Response::error(request_id, error),
         };
-        let action = self.remove_ipc_connection(connection, handle);
-        if let Err(error) = connection.send_response(&response) {
-            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
-        }
-        Ok(action)
+        Ok(self.reply_once(connection, &response, handle))
     }
 
     fn resume_events(
@@ -199,11 +193,7 @@ impl State {
             }
             Err(error) => Response::error(request_id, error),
         };
-        let action = self.remove_ipc_connection(connection, handle);
-        if let Err(error) = connection.send_response(&response) {
-            debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
-        }
-        Ok(action)
+        Ok(self.reply_once(connection, &response, handle))
     }
 
     fn establish_event_stream(
@@ -232,12 +222,48 @@ impl State {
             debug!(client_id = connection.id(), %error, resumed, "closed unreadable IPC subscriber");
             return Ok(self.remove_ipc_connection(connection, handle));
         }
-        Self::cancel_ipc_idle_deadline(connection, handle);
+        // a longer acknowledgment keeps the deadline until `refresh_interests` sees it sent
+        if !connection.has_pending_response() {
+            Self::cancel_ipc_idle_deadline(connection, handle);
+        }
         debug!(
             client_id = connection.id(),
             resumed, "registered IPC subscriber"
         );
         Ok(PostAction::Continue)
+    }
+
+    fn reply_once(
+        &mut self,
+        connection: &IpcConnection,
+        response: &Response,
+        handle: &LoopHandle<'static, State>,
+    ) -> PostAction {
+        let sent = connection.send_response(response);
+        if sent.is_ok() && connection.has_pending_response() {
+            debug!(
+                client_id = connection.id(),
+                "queued the rest of an IPC reply"
+            );
+            self.ipc.queue_reply(connection.id());
+        }
+        self.finish_reply(connection, sent, handle)
+    }
+
+    fn finish_reply(
+        &mut self,
+        connection: &IpcConnection,
+        sent: io::Result<()>,
+        handle: &LoopHandle<'static, State>,
+    ) -> PostAction {
+        match sent {
+            Ok(()) if connection.has_pending_response() => return PostAction::Continue,
+            Ok(()) => {}
+            Err(error) => {
+                debug!(client_id = connection.id(), %error, "closed unreadable IPC client");
+            }
+        }
+        self.remove_ipc_connection(connection, handle)
     }
 
     fn remove_ipc_connection(
