@@ -24,7 +24,8 @@ impl State {
             "advertising shared-memory formats the renderer imports"
         );
         tracing::debug!(?formats, "shared-memory formats");
-        self.shm.update_formats(formats);
+        self.shm.update_formats(formats.iter().copied());
+        self.shm_formats = formats;
     }
 
     pub(crate) fn install_dmabuf_global(&mut self, feedback: &DmabufFeedback) {

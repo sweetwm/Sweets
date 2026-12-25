@@ -3,6 +3,7 @@
 use std::{
     fs::File,
     io::{self, ErrorKind},
+    os::fd::OwnedFd,
     sync::{
         Arc, LazyLock, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
@@ -44,6 +45,47 @@ pub(in crate::protocol) fn read_client_file<T: Send + 'static>(
         return read(file);
     }
     READER.read(file, read)
+}
+
+/// gives back a file whose contents are going to be mapped. Reading a mapped page cannot be
+/// given up, so the file has to be in memory or on a local disk. A FUSE or network file
+/// system could stall the compositor for as long as it likes
+#[cfg(target_os = "linux")]
+pub(in crate::protocol) fn mappable_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
+    if fcntl_get_seals(&fd).is_ok() {
+        return Ok(fd);
+    }
+    read_client_file(File::from(fd), |file| {
+        if on_local_disk(&file)? {
+            Ok(file.into())
+        } else {
+            Err(io::Error::new(
+                ErrorKind::Unsupported,
+                "it is neither in memory nor on a local disk",
+            ))
+        }
+    })
+}
+
+/// an overlay is not in the list, because its layers can be on FUSE
+#[cfg(target_os = "linux")]
+fn on_local_disk(file: &File) -> io::Result<bool> {
+    const LOCAL: [u32; 7] = [
+        0xef53,      // ext2, ext3 and ext4
+        0x9123_683e, // btrfs
+        0x5846_5342, // XFS
+        0xf2f5_2010, // F2FS
+        0x2fc1_2fc1, // ZFS
+        0xca45_1a4e, // bcachefs
+        0x8584_58f6, // ramfs, which has no seals
+    ];
+    Ok(LOCAL.contains(&(rustix::fs::fstatfs(file)?.f_type as u32)))
+}
+
+/// shortcut: FreeBSD accepts every file system, until fusefs and NFS matter there
+#[cfg(not(target_os = "linux"))]
+pub(in crate::protocol) fn mappable_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
+    Ok(fd)
 }
 
 impl Reader {
@@ -189,5 +231,18 @@ mod tests {
         let caller = std::thread::current().id();
         let reader = read_client_file(memory, |_| Ok(std::thread::current().id()));
         assert_eq!(reader.expect("read"), caller);
+    }
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_to_map_must_be_in_memory_or_on_a_local_disk() {
+        let memory = rustix::fs::memfd_create("test", rustix::fs::MemfdFlags::CLOEXEC);
+        assert!(super::mappable_client_file(memory.expect("memfd")).is_ok());
+        let elsewhere = File::open("/proc/self/status").expect("a file on procfs");
+        let error = super::mappable_client_file(elsewhere.into()).expect_err("refused");
+        // a busy machine can also run out of time, which refuses the file as well
+        assert!(matches!(
+            error.kind(),
+            ErrorKind::Unsupported | ErrorKind::TimedOut
+        ));
     }
 }
