@@ -1,7 +1,8 @@
 use std::collections::{HashMap, HashSet};
 
 use smithay::reexports::drm::control::{
-    Device as ControlDevice, ModeTypeFlags, ResourceHandle, crtc,
+    AtomicCommitFlags, Device as ControlDevice, ModeTypeFlags, ResourceHandle,
+    atomic::AtomicModeReq, crtc,
 };
 use tracing::{info, warn};
 
@@ -10,6 +11,7 @@ use crate::backend::{
     native::{
         NativeBackendError,
         connector::{ConnectorProbe, discover_connectors},
+        error::ScanoutError,
         output::{
             InitialOutputState, NativeOutput, hdr_supported, supports_rgb_range, target_volume,
         },
@@ -296,9 +298,15 @@ impl NativeDrmDevice {
                 Err(error) => {
                     outputs.extend(reusable.into_values());
                     self.install_outputs(outputs);
+                    // Smithay reports only the last format it tried, which can hide the refusal
+                    let source = if self.lost_master() {
+                        ScanoutError::SessionAccessLost(Box::new(error))
+                    } else {
+                        error
+                    };
                     return Err(NativeBackendError::ConfigureOutput {
                         output: target.name.clone(),
-                        source: error,
+                        source,
                     });
                 }
             }
@@ -306,6 +314,13 @@ impl NativeDrmDevice {
 
         self.install_outputs(outputs);
         Ok(true)
+    }
+
+    /// whether another session holds DRM, asked with an empty test commit that changes nothing
+    pub(in crate::backend::native) fn lost_master(&self) -> bool {
+        self.drm
+            .atomic_commit(AtomicCommitFlags::TEST_ONLY, AtomicModeReq::new())
+            .is_err_and(|error| error.kind() == std::io::ErrorKind::PermissionDenied)
     }
 
     pub(in crate::backend::native) fn retire_outputs_to_rebuild(

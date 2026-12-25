@@ -287,7 +287,24 @@ impl NativeBackend {
                     }
                 }
                 let sources = self.open_missing_drm_devices();
-                self.reconfigure_connected_outputs(true, ConnectorProbe::Force)?;
+                match self.reconfigure_connected_outputs(true, ConnectorProbe::Force) {
+                    Ok(_) => {}
+                    // waiting is safe only when a pause really follows: input stays off until then
+                    Err(error)
+                        if config::lost_session_access(&error)
+                            && self.devices.values().any(NativeDrmDevice::lost_master) =>
+                    {
+                        info!(
+                            %error,
+                            "DRM access was revoked during session activation; waiting for the next one"
+                        );
+                        self.pause_session_devices(NativeSessionAccess::Deactivating);
+                        return Ok(sources);
+                    }
+                    Err(error) => {
+                        warn!(%error, "failed to repair outputs after session activation");
+                    }
+                }
                 self.session_access = NativeSessionAccess::Active;
                 self.restore_all_gamma();
                 Ok(sources)

@@ -251,7 +251,8 @@ impl State {
             self.install_dynamic_drm_source(loop_handle, source);
         }
         self.sync_backend_outputs();
-        if !activated {
+        // a further VT switch can take DRM back before activation finishes
+        if !activated || !self.backend.rendering_active() {
             // output synchronization still snapshots the retained scanout
             // objects while paused. Withdraw gamma availability afterwards so
             // clients cannot reacquire controls until activation completes.
