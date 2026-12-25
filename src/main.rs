@@ -19,6 +19,7 @@ mod layout;
 mod logging;
 mod notify;
 mod protocol;
+mod regular_file;
 mod rendering;
 mod session;
 mod shell;

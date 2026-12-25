@@ -238,7 +238,9 @@ impl SessionManager {
             if self.systemd_run.is_some() {
                 arguments.push(OsString::from(&self.slice));
             }
-            processes.run_helper_bounded(systemctl, &arguments, Duration::from_secs(2));
+            if processes.run_helper_bounded(systemctl, &arguments, Duration::from_secs(2)) {
+                processes.leave_scoped_startups_to_systemd();
+            }
         }
         processes.shutdown_owned(Duration::from_millis(500), Duration::from_millis(100));
         self.helper_deadline = None;

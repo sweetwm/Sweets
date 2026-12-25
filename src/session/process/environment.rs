@@ -23,14 +23,18 @@ pub(super) fn login_umask() -> Option<Mode> {
 }
 
 impl ProcessLauncher {
+    /// names only: any user can read a command line, so the helper takes the values from
+    /// the environment `configure` gives it. An absent `DISPLAY` is not in there, and an
+    /// empty value has nothing to hide
     pub(crate) fn activation_environment(&self) -> Vec<OsString> {
         self.activation_values()
             .into_iter()
             .map(|(name, value)| {
-                let mut assignment = OsString::from(name);
-                assignment.push("=");
-                assignment.push(value);
-                assignment
+                let mut argument = OsString::from(name);
+                if value.is_empty() {
+                    argument.push("=");
+                }
+                argument
             })
             .collect()
     }
@@ -44,7 +48,7 @@ impl ProcessLauncher {
             .collect()
     }
 
-    fn activation_values(&self) -> Vec<(&OsStr, &OsStr)> {
+    pub(super) fn activation_values(&self) -> Vec<(&OsStr, &OsStr)> {
         let mut environment = self
             .environment
             .iter()

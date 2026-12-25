@@ -164,6 +164,13 @@ fn state(display: &Display<State>) -> State {
 /// a locker on the wire, because Smithay builds a lock request only from a client
 struct Locker(UnixStream);
 
+impl Drop for Locker {
+    fn drop(&mut self) {
+        // closing is not enough while another test's new child still holds a copy
+        let _ = self.0.shutdown(std::net::Shutdown::Both);
+    }
+}
+
 impl Locker {
     const REGISTRY: u32 = 2;
     const MANAGER: u32 = 3;

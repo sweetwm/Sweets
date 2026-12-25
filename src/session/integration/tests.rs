@@ -198,14 +198,17 @@ fn activation_cleanup_precedes_import_and_preserves_the_latest_reload() {
         "cleanup\n--user\nunset-environment\nSWEETS_TEST_PROBE\n"
     );
     assert!(calls[1].starts_with("import\n--systemd\n"), "{log}");
-    assert!(calls[1].contains("SWEETS_TEST_PROBE=restored\n"), "{log}");
+    assert!(calls[1].contains("\nSWEETS_TEST_PROBE\n"), "{log}");
+    assert!(calls[1].ends_with("\nvalue=restored\n"), "{log}");
     assert_eq!(
         calls[2],
         "cleanup\n--user\nunset-environment\nSWEETS_TEST_OTHER\n"
     );
     assert!(calls[3].starts_with("import\n--systemd\n"), "{log}");
-    assert!(calls[3].contains("SWEETS_TEST_PROBE=restored\n"), "{log}");
-    assert!(!log.contains("SWEETS_TEST_OTHER="), "{log}");
+    assert!(calls[3].contains("\nSWEETS_TEST_PROBE\n"), "{log}");
+    assert!(calls[3].ends_with("\nvalue=restored\n"), "{log}");
+    assert_eq!(log.matches("SWEETS_TEST_OTHER").count(), 1, "{log}");
+    assert_eq!(log.matches("restored").count(), 2, "{log}");
 }
 
 #[test]
@@ -247,6 +250,32 @@ fn a_timed_out_helpers_late_exit_cannot_finish_its_replacement() {
     assert!(manager.helper_deadline.is_some());
 }
 
+#[test]
+fn stopping_apps_keep_their_time_once_systemd_took_the_stop_request() {
+    for (systemctl, saved) in [(Some("true"), true), (Some("false"), false), (None, false)] {
+        let mut fixture = ActivationFixture::new();
+        let app = fixture.root.join("app");
+        let config = fixture.config(&format!("sweets.exec_once({{ {app:?} }})"));
+        let mut manager = manager_in_phase(StartupPhase::Running);
+        manager.systemctl = systemctl.map(Into::into);
+        manager.systemd_run = Some(fixture.root.join("scope"));
+        manager.startup_commands = config.startup_commands().to_vec();
+        manager.start_commands(&mut fixture.processes);
+        let appears = |name: &str, seconds| {
+            let deadline = Instant::now() + Duration::from_secs(seconds);
+            while !fixture.root.join(name).exists() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            fixture.root.join(name).exists()
+        };
+        assert!(appears("started", 5));
+
+        manager.stop(&mut fixture.processes);
+        let limit = if saved { 5 } else { 1 };
+        assert_eq!(appears("saved", limit), saved, "systemctl: {systemctl:?}");
+    }
+}
+
 struct ActivationFixture {
     root: std::path::PathBuf,
     processes: ProcessLauncher,
@@ -276,13 +305,29 @@ impl ActivationFixture {
             .expect("resolve shell");
         assert!(shell.status.success());
         let shell = String::from_utf8(shell.stdout).expect("shell path");
-        for name in ["cleanup", "import"] {
-            let script = format!(
-                "#!{}\nprintf '%s\\n' '{name}' \"$@\" END >> \"$SWEETS_TEST_HELPER_LOG\"\n",
-                shell.trim(),
-            );
+        let root = fixture.root.display();
+        for (name, body) in [
+            (
+                "cleanup",
+                r#"printf '%s\n' cleanup "$@" END >> "$SWEETS_TEST_HELPER_LOG""#.to_owned(),
+            ),
+            // the real helper also takes the values from its environment
+            (
+                "import",
+                r#"printf '%s\n' import "$@" "value=$SWEETS_TEST_PROBE" END >> "$SWEETS_TEST_HELPER_LOG""#
+                    .to_owned(),
+            ),
+            (
+                "scope",
+                r#"while [ "$1" != -- ]; do shift; done; shift; exec "$@""#.to_owned(),
+            ),
+            (
+                "app",
+                format!("echo > {root}/started; sleep 0.5; echo > {root}/saved"),
+            ),
+        ] {
             let path = fixture.root.join(name);
-            std::fs::write(&path, script).expect("write helper");
+            std::fs::write(&path, format!("#!{}\n{body}\n", shell.trim())).expect("write helper");
             std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
                 .expect("executable helper");
         }

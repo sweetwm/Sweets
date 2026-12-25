@@ -1,9 +1,6 @@
 //! artwork is read and rasterized before startup or on the config worker
 
 use std::{
-    fs::File,
-    io::Read,
-    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -11,7 +8,7 @@ use std::{
 use resvg::tiny_skia;
 use sweets_config::{Config, ConfigError};
 
-const MAX_BYTES: usize = 256 * 1024;
+const MAX_BYTES: u64 = 256 * 1024;
 const MAX_EDGE: f32 = 2048.0;
 const RASTER_SCALE: f32 = 4.0;
 const LOGO: &[u8] = include_bytes!("../rendering/background/sweets-logo.svg");
@@ -43,7 +40,7 @@ pub(crate) fn load(
         {
             watch_paths.push(canonical);
         }
-        read(path).map_err(|error| invalid(path, error))?
+        crate::regular_file::read(path, MAX_BYTES).map_err(|error| invalid(path, error))?
     } else {
         LOGO.to_vec()
     };
@@ -89,25 +86,6 @@ fn resolve_path(source: &str, config_path: &Path) -> Result<Option<PathBuf>, Con
     } else {
         config_path.parent().unwrap_or(Path::new(".")).join(path)
     }))
-}
-
-fn read(path: &Path) -> Result<Vec<u8>, std::io::Error> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() || metadata.len() > MAX_BYTES as u64 {
-        return Err(std::io::Error::other(
-            "SVG must be a regular file of at most 256 KiB",
-        ));
-    }
-    let mut data = Vec::new();
-    file.take((MAX_BYTES + 1) as u64).read_to_end(&mut data)?;
-    if data.len() > MAX_BYTES {
-        return Err(std::io::Error::other("SVG exceeds 256 KiB"));
-    }
-    Ok(data)
 }
 
 fn invalid(path: &Path, detail: impl std::fmt::Display) -> ConfigError {

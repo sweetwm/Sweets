@@ -31,7 +31,10 @@ use tracing::{debug, trace, warn};
 use xkbcommon::xkb;
 
 use super::{State, security, virtual_input::ResourceQuota};
-use crate::{input::InputOrigin, protocol::unhandled};
+use crate::{
+    input::InputOrigin,
+    protocol::{client_file::read_client_file, unhandled},
+};
 
 const PROTOCOL_VERSION: u32 = 1;
 const VIRTUAL_KEYBOARD_LIMIT: usize = 16;
@@ -708,18 +711,17 @@ fn load_keymap(format: u32, fd: OwnedFd, size: u32) -> Result<KeymapFile, String
         .ok_or_else(|| {
             format!("virtual keyboard keymap exceeds {VIRTUAL_KEYMAP_BYTES_LIMIT} bytes")
         })?;
-    let mut file = File::from(fd);
-    let metadata = file
-        .metadata()
-        .map_err(|error| format!("could not inspect virtual keyboard keymap: {error}"))?;
-    if !metadata.is_file() || metadata.len() < size as u64 {
-        return Err("virtual keyboard keymap must be a complete regular file".to_owned());
-    }
-    file.rewind()
-        .map_err(|error| format!("could not rewind virtual keyboard keymap: {error}"))?;
-    let mut bytes = vec![0_u8; size];
-    file.read_exact(&mut bytes)
-        .map_err(|error| format!("could not read virtual keyboard keymap: {error}"))?;
+    let mut bytes = read_client_file(File::from(fd), move |mut file| {
+        let metadata = file.metadata()?;
+        if !metadata.is_file() || metadata.len() < size as u64 {
+            return Err(std::io::Error::other("it must be a complete regular file"));
+        }
+        file.rewind()?;
+        let mut bytes = vec![0_u8; size];
+        file.read_exact(&mut bytes)?;
+        Ok(bytes)
+    })
+    .map_err(|error| format!("could not read virtual keyboard keymap: {error}"))?;
     if bytes.last() == Some(&0) {
         bytes.pop();
     }

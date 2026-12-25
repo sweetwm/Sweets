@@ -1,7 +1,7 @@
 use std::{
     ffi::OsString,
-    fs::{self, DirBuilder, File, OpenOptions},
-    io::{self, Read, Write},
+    fs::{self, DirBuilder, OpenOptions},
+    io::{self, Write},
     os::unix::fs::{DirBuilderExt, OpenOptionsExt},
     path::{Path, PathBuf},
     sync::{
@@ -54,10 +54,8 @@ pub(crate) fn state_path() -> Option<PathBuf> {
 
 /// reads the state file once at startup; any failure is an empty memory
 pub(crate) fn load(path: &Path) -> Vec<Entry> {
-    let mut bytes = Vec::new();
-    let read = File::open(path).and_then(|file| file.take(FILE_BYTES + 1).read_to_end(&mut bytes));
-    match read {
-        Ok(_) => {}
+    let bytes = match crate::regular_file::read(path, FILE_BYTES) {
+        Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             debug!(path = %path.display(), "no remembered window geometry yet");
             return Vec::new();
@@ -66,7 +64,7 @@ pub(crate) fn load(path: &Path) -> Vec<Entry> {
             warn!(path = %path.display(), %error, "cannot read remembered window geometry");
             return Vec::new();
         }
-    }
+    };
     match parse(&bytes) {
         Ok((entries, skipped)) => {
             if skipped > 0 {
