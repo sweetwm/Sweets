@@ -14,16 +14,17 @@ use std::{
     time::Duration,
 };
 
+use crate::cli;
 use sweets_ipc::{
-    MAX_RESPONSE_BYTES, Outcome, Request, Response, ResponseData, WindowIconPixelsSnapshot,
-    XWaylandRuntimeState, XWaylandSnapshot, decode_response, encode_request,
+    MAX_RESPONSE_BYTES, Outcome, Request, Response, ResponseData, XWaylandRuntimeState,
+    XWaylandSnapshot, decode_response, encode_request,
 };
 
 pub(crate) fn run(arguments: Vec<OsString>) -> ExitCode {
     match execute(arguments) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("sweets msg: {error}");
+            cli::report(format_args!("sweets msg: {error}"));
             ExitCode::from(error.exit_code())
         }
     }
@@ -32,17 +33,20 @@ pub(crate) fn run(arguments: Vec<OsString>) -> ExitCode {
 fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
     let command = parse::parse(arguments.into_iter())?;
     if command.help {
-        print!("{}", parse::help());
-        return Ok(());
+        return cli::output(|out| out.write_all(parse::help().as_bytes())).map_err(Error::Output);
     }
     let socket = socket_path()?;
     if command.streaming {
-        return stream::run(
+        return match stream::run(
             &socket,
             command.request,
             command.json,
             command.identify_input,
-        );
+        ) {
+            // a stream ends when its reader has gone
+            Err(Error::Output(error)) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+            result => result,
+        };
     }
     let response = transact(&socket, command.request)?;
     let quit_error = match &response.outcome {
@@ -55,10 +59,8 @@ fn execute(arguments: Vec<OsString>) -> Result<(), Error> {
         _ => None,
     };
     if command.json {
-        println!(
-            "{}",
-            serde_json::to_string(&response).map_err(Error::Serialize)?
-        );
+        cli::print(serde_json::to_string(&response).map_err(Error::Serialize)?)
+            .map_err(Error::Output)?;
         if let Outcome::Error(error) = response.outcome {
             return Err(server_error(error));
         }
@@ -139,89 +141,81 @@ fn validate_response(response: &Response, expected_id: u64) -> Result<(), Error>
 }
 
 fn print_human(response: Response) -> Result<(), Error> {
-    match response.outcome {
-        Outcome::Success(ResponseData::SystemInfo(info)) => {
-            crate::system_info::print(&info);
-            Ok(())
+    let value = match response.outcome {
+        Outcome::Success(value) => value,
+        Outcome::Error(error) => return Err(server_error(error)),
+    };
+    match value {
+        ResponseData::SystemInfo(info) => cli::output(|out| crate::system_info::write(out, &info)),
+        ResponseData::Pointer(snapshot) => cli::print(format_args!(
+            "x: {}\ny: {}\noutput: {}",
+            snapshot.x,
+            snapshot.y,
+            snapshot.output.as_ref().map_or("none", |output| &output.0)
+        )),
+        ResponseData::PickedWindow(result) => match result {
+            sweets_ipc::PickedWindow::Selected(window) => cli::print(window.0),
+            sweets_ipc::PickedWindow::Cancelled => cli::print("cancelled"),
+            sweets_ipc::PickedWindow::TimedOut => cli::print("timed out"),
+        },
+        ResponseData::QuitWindows(sweets_ipc::QuitWindowsOutcome::Quitting) => {
+            cli::print("quitting")
         }
-        Outcome::Success(ResponseData::Pointer(snapshot)) => {
-            println!("x: {}", snapshot.x);
-            println!("y: {}", snapshot.y);
-            println!(
-                "output: {}",
-                snapshot.output.as_ref().map_or("none", |output| &output.0)
-            );
-            Ok(())
-        }
-        Outcome::Success(ResponseData::PickedWindow(result)) => {
-            match result {
-                sweets_ipc::PickedWindow::Selected(window) => println!("{}", window.0),
-                sweets_ipc::PickedWindow::Cancelled => println!("cancelled"),
-                sweets_ipc::PickedWindow::TimedOut => println!("timed out"),
-            }
-            Ok(())
-        }
-        Outcome::Success(ResponseData::QuitWindows(sweets_ipc::QuitWindowsOutcome::Quitting)) => {
-            println!("quitting");
-            Ok(())
-        }
-        Outcome::Success(ResponseData::Xwayland(snapshot)) => print_xwayland(snapshot),
-        Outcome::Success(ResponseData::WindowIcon(snapshot)) => print_window_icon(snapshot),
-        Outcome::Success(ResponseData::Binds(snapshot)) => {
-            binds::print_binds(snapshot).map_err(Error::Io)
-        }
-        Outcome::Success(value) => print_pretty(value),
-        Outcome::Error(error) => Err(server_error(error)),
+        ResponseData::Xwayland(snapshot) => cli::output(|out| write_xwayland(out, &snapshot)),
+        ResponseData::WindowIcon(snapshot) => cli::print(snapshot.data),
+        ResponseData::Binds(snapshot) => cli::output(|out| binds::write_binds(out, &snapshot)),
+        value => cli::print(serde_json::to_string_pretty(&value).map_err(Error::Serialize)?),
     }
+    .map_err(Error::Output)
 }
 
-fn print_window_icon(snapshot: WindowIconPixelsSnapshot) -> Result<(), Error> {
-    println!("{}", snapshot.data);
-    Ok(())
-}
-
-fn print_pretty(value: ResponseData) -> Result<(), Error> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&value).map_err(Error::Serialize)?
-    );
-    Ok(())
-}
-
-fn print_xwayland(snapshot: XWaylandSnapshot) -> Result<(), Error> {
-    println!("state: {}", xwayland_state(snapshot.lifecycle));
-    println!(
+fn write_xwayland(out: &mut dyn Write, snapshot: &XWaylandSnapshot) -> io::Result<()> {
+    writeln!(out, "state: {}", xwayland_state(snapshot.lifecycle))?;
+    writeln!(
+        out,
         "configured: {}",
         enablement_label(snapshot.configured_enabled)
-    );
-    println!(
+    )?;
+    writeln!(
+        out,
         "effective: {}",
         enablement_label(snapshot.effective_enabled)
-    );
-    println!("display: {}", snapshot.display.as_deref().unwrap_or("none"));
-    println!("generation: {}", snapshot.generation);
-    println!(
+    )?;
+    writeln!(
+        out,
+        "display: {}",
+        snapshot.display.as_deref().unwrap_or("none")
+    )?;
+    writeln!(out, "generation: {}", snapshot.generation)?;
+    writeln!(
+        out,
         "failures: {}/{} consecutive",
         snapshot.consecutive_failures, snapshot.failure_limit
-    );
+    )?;
     match snapshot.retry_delay_ms {
-        Some(delay) => println!("retry: {delay} ms"),
+        Some(delay) => writeln!(out, "retry: {delay} ms")?,
         None if snapshot.lifecycle == XWaylandRuntimeState::Unavailable => {
-            println!("retry: exhausted");
+            writeln!(out, "retry: exhausted")?;
         }
-        None => println!("retry: none"),
+        None => writeln!(out, "retry: none")?,
     }
-    println!("stable reset: {} ms", snapshot.stable_reset_ms);
-    println!(
+    writeln!(out, "stable reset: {} ms", snapshot.stable_reset_ms)?;
+    writeln!(
+        out,
         "windows: {} managed, {} pending, {} unmanaged",
         snapshot.managed_windows, snapshot.pending_windows, snapshot.unmanaged_windows
-    );
-    println!("restart required: {}", yes_no(snapshot.restart_required));
-    println!("stale display: {}", yes_no(snapshot.stale_display));
+    )?;
+    writeln!(
+        out,
+        "restart required: {}",
+        yes_no(snapshot.restart_required)
+    )?;
+    writeln!(out, "stale display: {}", yes_no(snapshot.stale_display))?;
     if snapshot.stale_display {
-        println!(
+        writeln!(
+            out,
             "warning: existing processes may retain the previous DISPLAY; future launches use the current value"
-        );
+        )?;
     }
     Ok(())
 }
@@ -289,6 +283,7 @@ enum Error {
     Discovery(String),
     Connect { path: PathBuf, source: io::Error },
     Io(io::Error),
+    Output(io::Error),
     Frame(sweets_ipc::FrameError),
     Serialize(serde_json::Error),
     Protocol(String),
@@ -301,6 +296,7 @@ impl Error {
             Self::Usage(_) => 2,
             Self::Discovery(_) | Self::Connect { .. } => 3,
             Self::Io(_)
+            | Self::Output(_)
             | Self::Frame(_)
             | Self::Serialize(_)
             | Self::Protocol(_)
@@ -320,6 +316,7 @@ impl std::fmt::Display for Error {
                 write!(formatter, "cannot connect to {}: {source}", path.display())
             }
             Self::Io(error) => write!(formatter, "socket I/O failed: {error}"),
+            Self::Output(error) => write!(formatter, "cannot write output: {error}"),
             Self::Frame(error) => error.fmt(formatter),
             Self::Serialize(error) => write!(formatter, "cannot format response: {error}"),
         }

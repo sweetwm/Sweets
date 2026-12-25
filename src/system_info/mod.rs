@@ -3,7 +3,7 @@ mod print;
 
 use sweets_ipc::{BuildInfo, SystemInfoSnapshot};
 
-pub(crate) use print::print;
+pub(crate) use print::write;
 
 pub(crate) fn local() -> SystemInfoSnapshot {
     SystemInfoSnapshot {

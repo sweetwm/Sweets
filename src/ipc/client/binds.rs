@@ -4,14 +4,7 @@ use sweets_ipc::{BindingEdge, BindsSnapshot};
 
 const TRIGGER_COLUMN: usize = 32;
 
-pub(super) fn print_binds(snapshot: BindsSnapshot) -> io::Result<()> {
-    match write_binds(&mut io::stdout().lock(), &snapshot) {
-        Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
-        result => result,
-    }
-}
-
-fn write_binds(out: &mut impl Write, snapshot: &BindsSnapshot) -> io::Result<()> {
+pub(super) fn write_binds(out: &mut dyn Write, snapshot: &BindsSnapshot) -> io::Result<()> {
     let listed = snapshot.mode.as_deref().unwrap_or("default");
     let active = snapshot.active_mode.as_deref().unwrap_or("default");
     if listed == active {
