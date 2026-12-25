@@ -1,4 +1,4 @@
-use std::{fs::File, io::Read, time::Duration};
+use std::time::Duration;
 
 use smithay::{
     backend::{allocator::Fourcc, renderer::element::memory::MemoryRenderBuffer},
@@ -21,27 +21,8 @@ pub(super) fn decode(
     requested_size: u32,
     scale: i32,
 ) -> Result<CursorAsset, String> {
-    let metadata = path
-        .metadata()
-        .map_err(|error| format!("cannot inspect {}: {error}", path.display()))?;
-    if !metadata.is_file() || metadata.len() > FILE_BYTE_LIMIT {
-        return Err(format!(
-            "{} is not a regular cursor file within the {} byte limit",
-            path.display(),
-            FILE_BYTE_LIMIT
-        ));
-    }
-    let mut bytes = Vec::with_capacity(metadata.len() as usize);
-    File::open(path)
-        .and_then(|file| {
-            file.take(FILE_BYTE_LIMIT + 1)
-                .read_to_end(&mut bytes)
-                .map(|_| ())
-        })
+    let bytes = crate::regular_file::read(path, FILE_BYTE_LIMIT)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-    if bytes.len() as u64 > FILE_BYTE_LIMIT {
-        return Err(format!("{} exceeds the cursor file limit", path.display()));
-    }
     validate_headers(&bytes)?;
     let images = xcursor::parser::parse_xcursor(&bytes)
         .ok_or_else(|| format!("{} is not a valid XCursor file", path.display()))?;

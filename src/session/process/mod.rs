@@ -429,7 +429,13 @@ fn configure_child(command: &mut Command, new_session: bool, login_umask: Option
 
 #[cfg(test)]
 mod tests {
-    use std::{ffi::OsString, path::Path, process::Command, thread, time::Duration};
+    use std::{
+        ffi::{OsStr, OsString},
+        path::Path,
+        process::Command,
+        thread,
+        time::Duration,
+    };
 
     use sweets_config::BindingAction;
 
@@ -589,21 +595,21 @@ mod tests {
         assert_eq!(
             environment
                 .iter()
-                .filter(|value| value.to_string_lossy().starts_with("XCURSOR_SIZE="))
+                .filter(|name| *name == "XCURSOR_SIZE")
                 .count(),
             1
         );
         assert_eq!(
             environment
                 .iter()
-                .filter(|value| value.to_string_lossy().starts_with("SWEETS_SOCKET="))
+                .filter(|name| *name == "SWEETS_SOCKET")
                 .count(),
             1
         );
         assert_eq!(
             environment
                 .iter()
-                .filter(|value| value.to_string_lossy().starts_with("XCURSOR_THEME="))
+                .filter(|name| *name == "XCURSOR_THEME")
                 .count(),
             1
         );
@@ -615,22 +621,26 @@ mod tests {
         assert!(
             !environment
                 .iter()
-                .any(|entry| entry.to_string_lossy().starts_with("SWEETS_TEST_UNSET="))
+                .any(|entry| entry.to_string_lossy().starts_with("SWEETS_TEST_UNSET"))
         );
-        assert!(environment.contains(&OsString::from("XCURSOR_SIZE=32")));
-        assert!(environment.contains(&OsString::from("XCURSOR_THEME=Adwaita")));
-        assert!(environment.contains(&OsString::from("WAYLAND_DISPLAY=wayland-test")));
         assert_eq!(
-            environment
-                .iter()
-                .filter(|value| value.to_string_lossy().starts_with("DISPLAY="))
-                .count(),
+            environment.iter().filter(|name| *name == "DISPLAY").count(),
             1
         );
-        assert!(environment.contains(&OsString::from("DISPLAY=:27")));
-        assert!(environment.contains(&OsString::from(
-            "SWEETS_SOCKET=/runtime/sweets-wayland-test.sock"
-        )));
+        // the helper reads the values from its environment
+        let mut command = Command::new("true");
+        launcher.configure(&mut command, Some(ProcessTag::ActivationSync));
+        for (name, value) in [
+            ("XCURSOR_SIZE", "32"),
+            ("XCURSOR_THEME", "Adwaita"),
+            ("WAYLAND_DISPLAY", "wayland-test"),
+            ("DISPLAY", ":27"),
+            ("SWEETS_SOCKET", "/runtime/sweets-wayland-test.sock"),
+        ] {
+            assert!(environment.contains(&OsString::from(name)), "{name}");
+            let (name, value) = (OsStr::new(name), OsStr::new(value));
+            assert!(command.get_envs().any(|entry| entry == (name, Some(value))));
+        }
 
         let compatible = sweets_config::load_source(
             Path::new("activation-environment-compatibility-test.lua"),
@@ -646,8 +656,11 @@ mod tests {
             compatible.cursor(),
         );
         let environment = launcher.activation_environment();
-        assert!(environment.contains(&OsString::from("XCURSOR_SIZE=24")));
-        assert!(environment.contains(&OsString::from("XCURSOR_THEME=Configured")));
+        assert!(environment.contains(&OsString::from("XCURSOR_SIZE")));
+        assert!(environment.contains(&OsString::from("XCURSOR_THEME")));
+        let values = launcher.activation_values();
+        assert!(values.contains(&(OsStr::new("XCURSOR_SIZE"), OsStr::new("24"))));
+        assert!(values.contains(&(OsStr::new("XCURSOR_THEME"), OsStr::new("Configured"))));
         assert!(environment.contains(&OsString::from("DISPLAY=")));
     }
 

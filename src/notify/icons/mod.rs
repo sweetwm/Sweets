@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, fs::File, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
+use std::{collections::VecDeque, path::Path};
 
 use super::SwitcherIcon;
 
@@ -8,7 +8,7 @@ mod desktop;
 mod tests;
 mod theme;
 
-const MAX_FILE_BYTES: usize = 256 * 1024;
+const MAX_FILE_BYTES: u64 = 256 * 1024;
 const MAX_CACHE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_CACHE_ENTRIES: usize = 128;
 
@@ -136,18 +136,5 @@ fn safe_name(name: &str) -> bool {
 }
 
 fn read_file(path: &Path) -> Option<Vec<u8>> {
-    let file = File::options()
-        .read(true)
-        .custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32)
-        .open(path)
-        .ok()?;
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES as u64 {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take((MAX_FILE_BYTES + 1) as u64)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() <= MAX_FILE_BYTES).then_some(bytes)
+    crate::regular_file::read(path, MAX_FILE_BYTES).ok()
 }

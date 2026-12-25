@@ -19,7 +19,10 @@ use smithay::{
 use tracing::warn;
 
 use super::{State, security};
-use crate::{backend::OutputHeadSnapshot, protocol::unhandled};
+use crate::{
+    backend::OutputHeadSnapshot,
+    protocol::{client_file::read_client_file, unhandled},
+};
 
 const VERSION: u32 = 1;
 const MAX_GAMMA_SIZE: u32 = 65_536;
@@ -235,7 +238,10 @@ impl Dispatch<Control, ControlData> for State {
                 if !is_current {
                     return;
                 }
-                match read_gamma(File::from(fd), data.gamma_size) {
+                let gamma_size = data.gamma_size;
+                let ramp =
+                    read_client_file(File::from(fd), move |file| read_gamma(file, gamma_size));
+                match ramp {
                     Ok(ramp) => {
                         queue_gamma(
                             &mut state.gamma_control,

@@ -10,7 +10,7 @@ use nix::{
     sys::signal::{Signal, killpg},
     unistd::Pid,
 };
-use tracing::warn;
+use tracing::{info, warn};
 
 use super::{ProcessLauncher, ProcessTag};
 
@@ -33,12 +33,27 @@ impl ProcessLauncher {
         }
     }
 
+    /// systemd has been asked to stop the scopes and kills what outlasts their
+    /// `TimeoutStopSec`. With `--scope` the direct child is the app itself, so killing it
+    /// here would cut that time short
+    pub(crate) fn leave_scoped_startups_to_systemd(&mut self) {
+        let _ = self.reap_finished();
+        let before = self.children.len();
+        self.children
+            .retain(|process| process.tag != ProcessTag::StartupScoped);
+        let count = before - self.children.len();
+        if count > 0 {
+            info!(count, "left stopping startup commands to systemd");
+        }
+    }
+
+    /// whether the helper took the request: it succeeded, or was still waiting for it
     pub(crate) fn run_helper_bounded(
         &self,
         program: &Path,
         arguments: &[OsString],
         timeout: Duration,
-    ) {
+    ) -> bool {
         let mut command = Command::new(program);
         command.args(arguments);
         self.configure(&mut command, None);
@@ -46,7 +61,7 @@ impl ProcessLauncher {
             Ok(child) => child,
             Err(error) => {
                 warn!(command = %program.display(), %error, "failed to launch shutdown helper");
-                return;
+                return false;
             }
         };
         let deadline = Instant::now() + timeout;
@@ -56,18 +71,19 @@ impl ProcessLauncher {
                     if !status.success() {
                         warn!(command = %program.display(), %status, "shutdown helper failed");
                     }
-                    return;
+                    return status.success();
                 }
                 Ok(None) => thread::sleep(Duration::from_millis(10)),
                 Err(error) => {
                     warn!(command = %program.display(), %error, "failed to wait for shutdown helper");
-                    return;
+                    return false;
                 }
             }
         }
         warn!(command = %program.display(), "shutdown helper exceeded its time limit");
         let _ = child.kill();
         let _ = child.wait();
+        true
     }
 
     fn signal_portable_groups(&self, signal: Signal) {
