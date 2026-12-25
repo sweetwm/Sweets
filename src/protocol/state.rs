@@ -256,6 +256,7 @@ impl State {
         let workspace_manager = workspace::WorkspaceManagerState::new(display);
         let foreign_toplevel = foreign_toplevel::ForeignToplevelManagerState::new(display);
         security::log_startup_policy(config.permissions());
+        super::clipboard_file::guard(display);
 
         Ok(Self {
             runtime: None,
