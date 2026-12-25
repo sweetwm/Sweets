@@ -117,10 +117,10 @@ impl SessionLock {
             }
             self.clear_restart_retry();
             self.clear_surfaces();
-            let lock = confirmation.ext_session_lock().clone();
-            confirmation.lock();
-            self.lock = Some(lock);
-            self.phase = LockPhase::Locked;
+            // confirmed like a first locker, once every output has shown a secure frame
+            self.confirmation = Some(confirmation);
+            self.lock = None;
+            self.phase = LockPhase::Locking;
             return LockRequest::Replaced;
         }
 

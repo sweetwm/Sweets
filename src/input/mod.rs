@@ -236,6 +236,21 @@ impl InputState {
             .collect()
     }
 
+    pub(crate) fn virtual_pointer_button_sources(&self) -> Vec<PointerButtonSource> {
+        self.pressed_pointer_buttons
+            .iter()
+            .filter(|(_, owner)| matches!(owner, PointerButtonSource::Virtual(_)))
+            .map(|(_, owner)| owner.clone())
+            .collect()
+    }
+
+    /// the release of every button held now will reach no client
+    pub(crate) fn suppress_pressed_buttons(&mut self) {
+        for (button, _) in &self.pressed_pointer_buttons {
+            self.shortcuts.suppress_button(*button);
+        }
+    }
+
     pub(crate) fn pointer_buttons_are_pressed(&self) -> bool {
         !self.pressed_pointer_buttons.is_empty()
     }

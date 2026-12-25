@@ -442,6 +442,19 @@ impl State {
         self.repair_pointer();
     }
 
+    /// a held button keeps its implicit grab, which would send pointer input to the window
+    /// behind the lock screen
+    pub(in crate::protocol) fn release_pointer_for_lock(&mut self) {
+        for source in self.input.virtual_pointer_button_sources() {
+            self.retire_pointer_buttons(&source);
+        }
+        self.input.suppress_pressed_buttons();
+        if self.pointer.is_grabbed() {
+            let pointer = self.pointer.clone();
+            pointer.unset_grab(self, SERIAL_COUNTER.next_serial(), InputTime::now());
+        }
+    }
+
     /// resolves mouse button against the configured bindings
     fn match_pointer_button(&mut self, button: u32, over_tab: bool) -> Option<ButtonMatch> {
         if self.pointer.is_grabbed() {

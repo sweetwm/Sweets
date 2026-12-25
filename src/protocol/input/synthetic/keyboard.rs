@@ -289,6 +289,114 @@ impl State {
         false
     }
 
+    /// a held virtual key, as the request handler records it
+    #[cfg(test)]
+    pub(in crate::protocol) fn hold_virtual_key_for_test(&mut self, key: Keycode) {
+        let source = KeyboardSource::new_auxiliary();
+        let epoch = self.virtual_keyboard.focus_epoch;
+        self.virtual_keyboard
+            .keys
+            .entry(source)
+            .or_default()
+            .transition(key, BackendKeyState::Pressed, false, epoch);
+        let keyboard = self.keyboard.clone();
+        keyboard.input_intercept(source, self, key, BackendKeyState::Pressed, |_, _, _| ());
+    }
+
+    /// nothing a virtual keyboard holds may reach the lock screen, and its own releases are
+    /// ignored until unlock
+    pub(in crate::protocol) fn release_virtual_keyboards_for_lock(&mut self) {
+        let sources = self.virtual_keyboard.keys.keys().copied();
+        for source in sources.collect::<Vec<_>>() {
+            self.release_virtual_keyboard(source, "session-lock");
+        }
+    }
+
+    fn release_virtual_keyboard(&mut self, source: KeyboardSource, reason: &'static str) {
+        let mut keys = self
+            .virtual_keyboard
+            .keys
+            .remove(&source)
+            .unwrap_or_default();
+        keys.refresh_focus(self.virtual_keyboard.focus_epoch);
+        let relay_keys: Vec<_> = keys
+            .held
+            .iter()
+            .filter_map(|(key, route)| (*route == VirtualKeyRoute::InputMethod).then_some(*key))
+            .collect();
+        if !self.is_session_locked() && !self.input_method_is_suspended() {
+            for keyboard in focused_keyboards(&self.seat) {
+                for key in &relay_keys {
+                    keyboard.key(
+                        SERIAL_COUNTER.next_serial().into(),
+                        InputTime::now().millis(),
+                        key.raw() - 8,
+                        WlKeyState::Released,
+                    );
+                }
+            }
+        }
+        self.restore_physical_keyboard_after_virtual(reason);
+        let keyboard = self.keyboard.clone();
+        for (key, route) in keys.held {
+            if route != VirtualKeyRoute::Source {
+                continue;
+            }
+            let Some(((), modifiers_changed)) = keyboard.input_intercept(
+                source,
+                self,
+                key,
+                BackendKeyState::Released,
+                |_, _, _| (),
+            ) else {
+                continue;
+            };
+            if self.input_state().retire_paired_release(key) {
+                if modifiers_changed && !keyboard.is_grabbed() {
+                    keyboard.advertise_modifier_state(self);
+                }
+                continue;
+            }
+            let delivery = self
+                .virtual_keyboard
+                .delivery
+                .remove(&key)
+                .unwrap_or(KeyDelivery::Client);
+            if self.is_session_locked() || self.input_method_is_suspended() {
+                continue;
+            }
+            if delivery == KeyDelivery::Client && self.input_method_keyboard_grab_active() {
+                let modifiers = keyboard.modifier_state().serialized;
+                for keyboard in focused_keyboards(&self.seat) {
+                    let serial = SERIAL_COUNTER.next_serial();
+                    keyboard.key(
+                        serial.into(),
+                        InputTime::now().millis(),
+                        key.raw() - 8,
+                        WlKeyState::Released,
+                    );
+                    keyboard.modifiers(
+                        serial.into(),
+                        modifiers.depressed,
+                        modifiers.latched,
+                        modifiers.locked,
+                        modifiers.layout_effective,
+                    );
+                }
+            } else {
+                keyboard.input_forward(
+                    self,
+                    key,
+                    BackendKeyState::Released,
+                    SERIAL_COUNTER.next_serial(),
+                    InputTime::now(),
+                    modifiers_changed,
+                );
+            }
+        }
+        keyboard.release_source(self, source);
+    }
+
     /// restore the seat keymap after direct virtual-keyboard delivery.
     pub(crate) fn restore_physical_keyboard_after_virtual(&mut self, reason: &'static str) -> bool {
         let Some((keymap, recipients, owner)) = self.virtual_keyboard.take_restoration() else {
@@ -579,89 +687,7 @@ impl Dispatch<ZwpVirtualKeyboardV1, VirtualKeyboardUserData> for State {
         _resource: &ZwpVirtualKeyboardV1,
         data: &VirtualKeyboardUserData,
     ) {
-        let mut keys = state
-            .virtual_keyboard
-            .keys
-            .remove(&data.source)
-            .unwrap_or_default();
-        keys.refresh_focus(state.virtual_keyboard.focus_epoch);
-        let relay_keys: Vec<_> = keys
-            .held
-            .iter()
-            .filter_map(|(key, route)| (*route == VirtualKeyRoute::InputMethod).then_some(*key))
-            .collect();
-        if !state.is_session_locked() && !state.input_method_is_suspended() {
-            with_focused_keyboards(data, |keyboard| {
-                for key in &relay_keys {
-                    keyboard.key(
-                        SERIAL_COUNTER.next_serial().into(),
-                        InputTime::now().millis(),
-                        key.raw() - 8,
-                        WlKeyState::Released,
-                    );
-                }
-            });
-        }
-        state.restore_physical_keyboard_after_virtual("virtual-source-disconnected");
-        if let Some(keyboard) = data.seat.get_keyboard() {
-            for (key, route) in keys.held {
-                if route != VirtualKeyRoute::Source {
-                    continue;
-                }
-                let Some(((), modifiers_changed)) = keyboard.input_intercept(
-                    data.source,
-                    state,
-                    key,
-                    BackendKeyState::Released,
-                    |_, _, _| (),
-                ) else {
-                    continue;
-                };
-                if state.input_state().retire_paired_release(key) {
-                    if modifiers_changed && !keyboard.is_grabbed() {
-                        keyboard.advertise_modifier_state(state);
-                    }
-                    continue;
-                }
-                let delivery = state
-                    .virtual_keyboard
-                    .delivery
-                    .remove(&key)
-                    .unwrap_or(KeyDelivery::Client);
-                if state.is_session_locked() || state.input_method_is_suspended() {
-                    continue;
-                }
-                if delivery == KeyDelivery::Client && state.input_method_keyboard_grab_active() {
-                    let modifiers = keyboard.modifier_state().serialized;
-                    with_focused_keyboards(data, |keyboard| {
-                        let serial = SERIAL_COUNTER.next_serial();
-                        keyboard.key(
-                            serial.into(),
-                            InputTime::now().millis(),
-                            key.raw() - 8,
-                            WlKeyState::Released,
-                        );
-                        keyboard.modifiers(
-                            serial.into(),
-                            modifiers.depressed,
-                            modifiers.latched,
-                            modifiers.locked,
-                            modifiers.layout_effective,
-                        );
-                    });
-                } else {
-                    keyboard.input_forward(
-                        state,
-                        key,
-                        BackendKeyState::Released,
-                        SERIAL_COUNTER.next_serial(),
-                        InputTime::now(),
-                        modifiers_changed,
-                    );
-                }
-            }
-            keyboard.release_source(state, data.source);
-        }
+        state.release_virtual_keyboard(data.source, "virtual-source-disconnected");
         state.virtual_keyboard.release();
         debug!(
             active = state.virtual_keyboard.devices.active(),
