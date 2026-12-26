@@ -694,6 +694,18 @@ impl ShortcutState {
         }
     }
 
+    /// whether every mode position means the same mode in this configuration
+    pub(super) fn keeps_mode_positions(&self, config: &sweets_config::Config) -> bool {
+        self.modes
+            .iter()
+            .skip(1)
+            .map(|mode| mode.name.as_deref())
+            .eq(config
+                .binding_modes()
+                .iter()
+                .map(|mode| Some(mode.name().as_str())))
+    }
+
     /// name of the active set, absent while the default set is active
     pub(super) fn mode_name(&self) -> Option<&str> {
         self.modes
