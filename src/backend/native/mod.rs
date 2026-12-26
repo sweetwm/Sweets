@@ -334,14 +334,18 @@ impl NativeBackend {
     }
 
     pub(crate) fn handle_udev_event(&mut self, event: UdevEvent) -> Option<NativeDrmChange> {
+        // the kernel takes DRM before the pause event arrives, and a rebuild in between only
+        // loses outputs. Activation opens missing devices and probes every connector again
+        let owns_drm =
+            self.rendering_active() && !self.devices.values().any(NativeDrmDevice::lost_master);
         match event {
             UdevEvent::Added { device_id, path } => {
                 self.known_drm_nodes.insert(device_id, path.clone());
                 info!(device_id, ?path, "DRM device appeared");
-                let source = self
-                    .rendering_active()
-                    .then(|| self.open_drm_device(device_id, path))
-                    .flatten();
+                if !owns_drm {
+                    return None;
+                }
+                let source = self.open_drm_device(device_id, path);
                 if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Force)
                 {
                     warn!(%error, "failed to repair outputs after DRM device addition");
@@ -349,8 +353,8 @@ impl NativeBackend {
                 source.map(NativeDrmChange::Opened)
             }
             UdevEvent::Changed { device_id } => {
-                if !self.rendering_active() {
-                    debug!(device_id, "deferring DRM change while session is paused");
+                if !owns_drm {
+                    debug!(device_id, "deferring DRM change until the next activation");
                 } else if self.devices.contains_key(&device_id) {
                     if let Err(error) =
                         self.reconfigure_connected_outputs(true, ConnectorProbe::Force)
@@ -387,7 +391,9 @@ impl NativeBackend {
                 if retired.is_none() {
                     debug!(device_id, "removed DRM device was not open");
                 }
-                if let Err(error) = self.reconfigure_connected_outputs(true, ConnectorProbe::Cached)
+                if owns_drm
+                    && let Err(error) =
+                        self.reconfigure_connected_outputs(true, ConnectorProbe::Cached)
                 {
                     warn!(%error, "failed to repair outputs after DRM device removal");
                 }
