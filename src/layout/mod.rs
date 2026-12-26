@@ -52,6 +52,11 @@ impl LayoutRect {
         Self { location, size }
     }
 
+    pub(crate) fn shift(&mut self, (x, y): (i32, i32)) {
+        self.location.0 = self.location.0.saturating_add(x);
+        self.location.1 = self.location.1.saturating_add(y);
+    }
+
     pub(crate) fn inset(self, amount: i32) -> Self {
         let amount = amount
             .max(0)

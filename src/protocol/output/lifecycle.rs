@@ -72,6 +72,8 @@ impl State {
         if owned && !self.overview_owns_input() {
             self.finish_overview_change();
         }
+        // layer transitions keep global rectangles too, so settling only the shell strands them
+        self.settle_visual_presentation();
     }
 
     pub(crate) fn sync_outputs(
@@ -270,5 +272,47 @@ impl State {
                 }
             })
             .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use smithay::{
+        output::{Output, PhysicalProperties, Subpixel},
+        reexports::wayland_server::Display,
+    };
+
+    use crate::{layout::LayoutRect, protocol::State};
+
+    #[test]
+    fn a_closing_layer_does_not_outlive_the_output_layout_it_was_frozen_in() {
+        let display = Display::<State>::new().expect("test Wayland display");
+        let config = sweets_config::Config::default();
+        let (_worker, loader, _results) =
+            crate::cursor::CursorWorker::start().expect("test cursor worker");
+        let cursor = crate::cursor::CursorThemeState::new(config.cursor(), loader);
+        let mut state =
+            State::new(&display.handle(), &config, cursor, None, false).expect("test state");
+        let output = Output::new(
+            "A".to_owned(),
+            PhysicalProperties {
+                size: (0, 0).into(),
+                subpixel: Subpixel::Unknown,
+                make: String::new(),
+                model: String::new(),
+                serial_number: String::new(),
+            },
+        );
+        for x in [800, 0] {
+            output.change_current_state(None, None, None, Some((x, 0).into()));
+            state.sync_outputs(&display.handle(), vec![(output.clone(), (800, 600).into())]);
+            if x == 800 {
+                state
+                    .layers
+                    .start_close_for_test("A", LayoutRect::new((800, 0), (800, 40)));
+                assert_eq!(state.layers.close_animation_members().len(), 1);
+            }
+        }
+        assert!(state.layers.close_animation_members().is_empty());
     }
 }

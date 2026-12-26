@@ -195,6 +195,17 @@ impl ProtocolTransition {
             .map(|(_, target)| target.output_name.as_str())
     }
 
+    /// moves the destination of every participant on an output whose global position changed
+    pub(super) fn shift_output(&mut self, output_name: &str, by: (i32, i32)) {
+        for (_, target) in &mut self.targets {
+            if target.output_name == output_name {
+                target.outer.shift(by);
+                target.content.shift(by);
+            }
+        }
+        self.target.shift_output(output_name, by);
+    }
+
     /// drops destroyed view from every part of the round together
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.waiting
