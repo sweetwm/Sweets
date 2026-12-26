@@ -713,7 +713,8 @@ mod tests {
             .unwrap_or_else(|| panic!("test startup command must exist"));
         launcher.launch_portable_startup(command);
 
-        launcher.shutdown_owned(Duration::from_millis(10), Duration::from_millis(100));
+        launcher.terminate_portable_startups();
+        launcher.shutdown_owned(Duration::from_millis(100));
         assert!(
             launcher.children.is_empty(),
             "bounded shutdown must reap the retained startup child"
