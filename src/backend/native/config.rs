@@ -480,6 +480,10 @@ impl NativeBackend {
                         self.adaptive_sync_transition_failures.clear();
                         return Ok(changed);
                     }
+                    // the outputs that do work were set up with these rules, not the rejected ones
+                    if self.recovery_monitor_rules.is_none() && rules != baseline {
+                        self.recovery_monitor_rules = Some(rules);
+                    }
                     return Err(error);
                 }
                 Err(error) => return Err(error),

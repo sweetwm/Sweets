@@ -224,10 +224,13 @@ impl Runtime {
                     config.native(),
                 )
                 .context("creating the native backend foundation")?;
-                let placements = backend
-                    .current_placements()
-                    .context("resolving configured output positions")?;
-                backend.apply_output_placements(&placements);
+                // returning here would drop the seat in `sources` before the backend's devices
+                match backend.current_placements() {
+                    Ok(placements) => {
+                        backend.apply_output_placements(&placements);
+                    }
+                    Err(error) => warn!(%error, "could not place the connected outputs"),
+                }
                 compositor.replace_startup_focus_output(
                     backend.startup_focus_output(config.monitor_rules()),
                 );
