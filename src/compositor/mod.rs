@@ -218,14 +218,18 @@ pub(crate) struct RuntimeData {
 
 impl RuntimeData {
     fn shutdown_background_workers(&mut self) {
-        self.terminal_worker.shutdown();
-        self.config_watcher.shutdown();
-        self.config_reloader.shutdown();
-        if let Some(writer) = &mut self.geometry_writer {
-            writer.shutdown();
-        }
-        self._cursor_worker.shutdown();
-        self._notify_worker.shutdown();
+        // tell all of them first, so that one stuck worker does not use up the others' time
+        let workers = [
+            self.geometry_writer
+                .as_mut()
+                .and_then(|writer| writer.stop()),
+            self.terminal_worker.stop(),
+            self.config_watcher.stop(),
+            self.config_reloader.stop(),
+            self._cursor_worker.stop(),
+            self._notify_worker.stop(),
+        ];
+        crate::worker::join_all(workers, crate::worker::STOP_LIMIT);
     }
 }
 

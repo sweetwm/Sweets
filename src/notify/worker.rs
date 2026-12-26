@@ -9,7 +9,7 @@ use std::{
 
 use calloop::channel;
 use smithay::utils::{Logical, Point, Size};
-use tracing::{debug, info, warn};
+use tracing::{debug, warn};
 
 use super::{BindingsContent, ConfigErrorBarContent, ModeIndicatorContent, SwitcherContent};
 
@@ -211,12 +211,8 @@ impl NotifyWorker {
         ))
     }
 
-    pub(crate) fn shutdown(&mut self) {
-        let Some(thread) = self.thread.take() else {
-            return;
-        };
-
-        info!("late runtime teardown phase: stopping notification overlay worker");
+    /// tells the worker to stop and hands over its thread to wait for
+    pub(crate) fn stop(&mut self) -> Option<JoinHandle<()>> {
         match self.requests.lock() {
             Ok(mut requests) => {
                 requests.take();
@@ -225,16 +221,13 @@ impl NotifyWorker {
                 poisoned.into_inner().take();
             }
         }
-        if thread.join().is_err() {
-            warn!("notification overlay worker stopped after a panic");
-        }
-        info!("late runtime teardown phase complete: stopped notification overlay worker");
+        self.thread.take()
     }
 }
 
 impl Drop for NotifyWorker {
     fn drop(&mut self) {
-        self.shutdown();
+        crate::worker::join_all([self.stop()], crate::worker::STOP_LIMIT);
     }
 }
 
