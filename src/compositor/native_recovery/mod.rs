@@ -123,6 +123,7 @@ impl State {
                 outputs,
                 attempt,
             } => self.retry_native_recovery(generation, outputs, attempt, loop_handle),
+            TimeoutDecision::Failed { .. } if self.session_left_during_recovery() => {}
             TimeoutDecision::Failed { outputs, attempts } => {
                 error!(
                     ?outputs,
@@ -163,6 +164,7 @@ impl State {
             .map(|backend| backend.retry_session_recovery_outputs(outputs))
         {
             Some(Ok(recovered)) => recovered,
+            Some(Err(_)) if self.session_left_during_recovery() => return false,
             Some(Err(error)) => {
                 error!(%error, ?outputs, "failed to reset stalled native outputs");
                 self.native_recovery.clear_round();
@@ -196,6 +198,7 @@ impl State {
     ) -> bool {
         let status = match self.render_native_outputs_with_queue_recovery(None, loop_handle) {
             Ok(status) => status,
+            Err(_) if self.session_left_during_recovery() => return false,
             Err(error) => {
                 error!(%error, "native redraw during session recovery retry failed");
                 self.native_recovery.clear_round();
@@ -231,6 +234,21 @@ impl State {
         );
         self.fail_native_recovery("native recovery retry did not queue every stalled output");
         false
+    }
+
+    /// ends the round when its failure only means that another VT took DRM. The pause event
+    /// can arrive after an expired timer, and the next activation starts a new round
+    fn session_left_during_recovery(&mut self) -> bool {
+        let left = self
+            .backend
+            .native_mut()
+            .is_some_and(crate::backend::NativeBackend::pause_if_access_lost);
+        if left {
+            info!("another VT took DRM during session recovery; waiting for the next activation");
+            self.native_recovery.clear_round();
+            self.suspend_native_session_policy();
+        }
+        left
     }
 
     fn fail_native_recovery(&mut self, message: &'static str) {
