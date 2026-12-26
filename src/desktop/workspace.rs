@@ -565,8 +565,11 @@ impl DesktopState {
         workspace: WorkspaceId,
         preferred_output: Option<OutputId>,
     ) -> Option<WorkspaceId> {
+        // a connected pin elsewhere also overrides an identity that names its output
         if self.workspace_mode == sweets_config::WorkspaceMode::Shared
-            || workspace.output().is_some()
+            || workspace
+                .output()
+                .is_some_and(|output| self.workspace_pin_allows_output(workspace, output))
         {
             return self
                 .workspace(workspace.into())
@@ -1589,6 +1592,67 @@ mod tests {
         ]);
         assert_eq!(desktop.output_name_for_view(view), Some("right"));
         assert_eq!(desktop.focused(), Some(view));
+    }
+
+    #[test]
+    fn per_monitor_pin_hides_and_redirects_the_peer_workspace() {
+        let mut desktop = two_output_desktop();
+        assert!(desktop.replace_workspace_mode(sweets_config::WorkspaceMode::PerMonitor));
+        let owners = |desktop: &DesktopState| {
+            let mut owners = desktop
+                .workspace_snapshots()
+                .into_iter()
+                .filter(|workspace| workspace.id.number() == 2)
+                .filter_map(|workspace| workspace.output_name)
+                .collect::<Vec<_>>();
+            owners.sort();
+            owners
+        };
+        assert_eq!(owners(&desktop), ["left", "right"]);
+        let peer = desktop
+            .workspace_identity(2, Some("right"))
+            .expect("right output")
+            .expect("right workspace 2");
+        assert!(desktop.switch_workspace(peer));
+        assert_eq!(desktop.workspace_on_output("right"), Some(peer));
+        assert!(
+            desktop.switch_workspace(WorkspaceId::for_output(1, peer.output().expect("scoped")))
+        );
+
+        let config = sweets_config::load_source(
+            std::path::Path::new("workspace-pin-test.lua"),
+            br#"sweets.workspace(2, { monitor = "left" })"#,
+        )
+        .expect("workspace pin should load");
+        assert!(desktop.replace_workspace_rules(config.workspace_rules()));
+        assert_eq!(owners(&desktop), ["left"]);
+        assert!(
+            desktop
+                .workspace_snapshot(2, None)
+                .is_ok_and(|found| found.is_some())
+        );
+        assert!(
+            desktop
+                .workspace_snapshot(2, Some("right"))
+                .is_ok_and(|found| found.is_none())
+        );
+
+        // the remembered previous workspace still names the right output
+        assert!(desktop.select_output_named("right"));
+        assert_eq!(desktop.previous_workspace_of_selected_output(), Some(peer));
+        assert_eq!(
+            desktop.launch_workspace(2),
+            desktop.workspace_on_output("left")
+        );
+        assert!(desktop.switch_workspace(peer));
+        assert_eq!(desktop.selected_output_name(), Some("left"));
+        assert_ne!(desktop.workspace_on_output("right"), Some(peer));
+
+        desktop.sync_outputs(vec![OutputDescriptor::test(
+            "right",
+            LayoutRect::new((0, 0), (1000, 700)),
+        )]);
+        assert_eq!(owners(&desktop), ["right"]);
     }
 
     #[test]

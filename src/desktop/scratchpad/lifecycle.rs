@@ -237,7 +237,7 @@ impl DesktopState {
         last_host: Option<WorkspaceId>,
     ) -> WorkspaceId {
         if let Some(host) = last_host {
-            if self.workspace_enabled(host) && self.workspace(host.into()).is_some() {
+            if self.workspace_reachable(host) && self.workspace(host.into()).is_some() {
                 return host;
             }
             tracing::debug!(?host, "scratchpad release skipped unavailable last host");

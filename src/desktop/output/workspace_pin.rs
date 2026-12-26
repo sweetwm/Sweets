@@ -17,6 +17,14 @@ impl DesktopState {
         })
     }
 
+    /// whether a workspace can be shown, rather than hidden behind a pin elsewhere
+    pub(in crate::desktop) fn workspace_reachable(&self, workspace: WorkspaceId) -> bool {
+        self.workspace_enabled(workspace)
+            && workspace
+                .output()
+                .is_none_or(|output| self.workspace_pin_allows_output(workspace, output))
+    }
+
     pub(in crate::desktop) fn resolve_workspace_pin(
         &self,
         pin: &WorkspacePin,

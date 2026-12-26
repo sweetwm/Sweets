@@ -1093,7 +1093,7 @@ impl DesktopState {
         self.workspaces
             .iter()
             .filter_map(|workspace| Some((workspace, workspace.id.numbered()?)))
-            .filter(|(_, workspace)| self.workspace_enabled(*workspace))
+            .filter(|(_, workspace)| self.workspace_reachable(*workspace))
             .map(|(record, workspace)| {
                 let (windows, urgent) = members.remove(&workspace).unwrap_or_default();
                 self.workspace_snapshot_for(record, workspace, windows, urgent)
@@ -1106,7 +1106,10 @@ impl DesktopState {
         number: u8,
         output_name: Option<&str>,
     ) -> Result<Option<WorkspaceSnapshot>, WorkspaceSnapshotError> {
-        let Some(workspace) = self.workspace_identity(number, output_name)? else {
+        let Some(workspace) = self
+            .workspace_identity(number, output_name)?
+            .filter(|workspace| self.workspace_reachable(*workspace))
+        else {
             return Ok(None);
         };
         let Some(record) = self.workspace(workspace.into()) else {
@@ -1146,7 +1149,9 @@ impl DesktopState {
             .workspaces
             .iter()
             .filter_map(|record| record.id.numbered())
-            .filter(|workspace| workspace.number() == number && self.workspace_enabled(*workspace));
+            .filter(|workspace| {
+                workspace.number() == number && self.workspace_reachable(*workspace)
+            });
         let Some(workspace) = matches.next() else {
             return Ok(None);
         };

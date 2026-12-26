@@ -25,6 +25,7 @@ impl DesktopState {
                 WorkspaceId::for_output(number, self.selected_output?)
             }
         };
+        let workspace = self.resolve_workspace_request(workspace, None)?;
         self.origin_is_live(workspace.into()).then_some(workspace)
     }
 
@@ -91,7 +92,7 @@ impl DesktopState {
         let Some(numbered) = origin.numbered() else {
             return true;
         };
-        self.workspace_enabled(numbered)
+        self.workspace_reachable(numbered)
             && numbered
                 .output()
                 .is_none_or(|output| self.outputs.iter().any(|record| record.id == output))
