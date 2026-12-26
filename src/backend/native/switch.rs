@@ -1,3 +1,5 @@
+use std::{collections::HashMap, path::PathBuf};
+
 use sweets_ipc::{SwitchKind, SwitchSnapshot, SwitchState};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -29,6 +31,17 @@ impl SwitchStates {
     pub(super) fn lid(self) -> Option<SwitchState> {
         self.lid
     }
+}
+
+/// a shut lid whose device libinput removed because the session lost its devices.
+///
+/// a VT switch takes the lid away before the session pauses, and it is still shut then. A
+/// device that is really gone has no syspath left, and must not keep a panel dark.
+pub(super) fn shut_lid_away(retained: &HashMap<PathBuf, SwitchStates>) -> Option<SwitchState> {
+    retained
+        .iter()
+        .any(|(path, states)| states.lid() == Some(SwitchState::On) && path.exists())
+        .then_some(SwitchState::On)
 }
 
 #[derive(Debug, Default)]
@@ -122,7 +135,7 @@ impl SwitchStateTracker {
 mod tests {
     use sweets_ipc::{SwitchKind, SwitchSnapshot, SwitchState};
 
-    use super::{SwitchStateTracker, SwitchUpdate};
+    use super::{SwitchStateTracker, SwitchUpdate, shut_lid_away};
 
     #[test]
     fn initialization_is_silent_and_later_transitions_are_deduplicated() {
@@ -181,6 +194,18 @@ mod tests {
             SwitchUpdate::Initial
         );
         assert!(unchanged.finish_initialization().is_empty());
+    }
+
+    #[test]
+    fn only_a_shut_lid_that_still_exists_counts_while_its_device_is_away() {
+        let away = |path: &str, state| {
+            let mut lid = SwitchStateTracker::initializing();
+            lid.update(SwitchKind::Lid, state);
+            shut_lid_away(&[(path.into(), lid.states())].into())
+        };
+        assert_eq!(away("/", SwitchState::On), Some(SwitchState::On));
+        assert_eq!(away("/", SwitchState::Off), None);
+        assert_eq!(away("/no/such/lid", SwitchState::On), None);
     }
 
     #[test]

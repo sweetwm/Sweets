@@ -429,6 +429,33 @@ impl NativeDrmDevice {
         Ok(())
     }
 
+    /// turns off screens the text console lit that no output here drives
+    pub(super) fn turn_off_unused_screens(&self) {
+        let resources = match self.drm.resource_handles() {
+            Ok(resources) => resources,
+            Err(error) => {
+                warn!(device_id = self.id, %error, "failed to look for unused screens");
+                return;
+            }
+        };
+        for &crtc in resources.crtcs() {
+            if self.outputs.iter().any(|output| output.crtc() == crtc)
+                || self
+                    .drm
+                    .get_crtc(crtc)
+                    .is_ok_and(|info| info.mode().is_none())
+            {
+                continue;
+            }
+            match self.drm.set_crtc(crtc, None, (0, 0), &[], None) {
+                Ok(()) => info!(device_id = self.id, ?crtc, "turned off an unused screen"),
+                Err(error) => {
+                    warn!(device_id = self.id, ?crtc, %error, "failed to turn off an unused screen");
+                }
+            }
+        }
+    }
+
     pub(super) fn retry_session_recovery_outputs(
         &mut self,
         output_names: &[String],
