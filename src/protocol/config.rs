@@ -152,6 +152,10 @@ impl State {
     }
 
     pub(crate) fn replace_bindings(&mut self, config: &sweets_config::Config) {
+        if self.input.swipe_mode_is_stale(config) {
+            tracing::debug!("cancelled a mode swipe because the reload changed the binding modes");
+            self.cancel_compositor_swipe();
+        }
         self.input.replace_bindings(config);
     }
 

@@ -273,6 +273,11 @@ impl InputState {
         self.forget_scroll_ticks();
     }
 
+    /// whether the running swipe could enter the wrong mode under this configuration
+    pub(crate) fn swipe_mode_is_stale(&self, config: &sweets_config::Config) -> bool {
+        self.swipe.may_enter_mode() && !self.shortcuts.keeps_mode_positions(config)
+    }
+
     pub(crate) fn replace_gestures(&mut self, config: &sweets_config::GestureConfig) {
         self.swipe.replace_config(config);
     }

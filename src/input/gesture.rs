@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 
 use smithay::utils::{Logical, Point};
 use sweets_config::{
-    BindingModifiers, GestureBinding, GestureConfig, GestureDirection, GestureSettings,
+    BindingAction, BindingModifiers, GestureAction, GestureBinding, GestureConfig,
+    GestureDirection, GestureSettings,
 };
 
 const DIRECTION_LOCK_DISTANCE: f64 = 16.0;
@@ -76,6 +77,22 @@ impl SwipeRecognizer {
 
     pub(super) fn replace_config(&mut self, config: &GestureConfig) {
         self.config = config.clone();
+    }
+
+    /// whether the running swipe holds, or could still lock onto, a named mode's position
+    pub(super) fn may_enter_mode(&self) -> bool {
+        self.sequence.as_ref().is_some_and(|sequence| {
+            let bindings = match &sequence.locked {
+                Some(binding) => std::slice::from_ref(binding),
+                None => &sequence.candidates,
+            };
+            bindings.iter().any(|binding| {
+                matches!(binding.action(), GestureAction::Discrete(action)
+                if action.members().iter().any(|action| {
+                    matches!(action, BindingAction::SetMode(index) if !index.is_default())
+                }))
+            })
+        })
     }
 
     /// takes sequence only when at least one declaration can still match
@@ -347,6 +364,40 @@ mod tests {
         };
         assert_eq!(progress, 0.5);
         assert_eq!(settings.cancel_ratio(), 0.25);
+    }
+
+    #[test]
+    fn reload_makes_only_a_swipe_into_a_moved_mode_stale() {
+        const RESIZE: &str =
+            r#"sweets.mode("resize", function() sweets.bind("Escape", "mode", "default") end)"#;
+        const LAUNCH: &str =
+            r#"sweets.mode("launch", function() sweets.bind("Escape", "mode", "default") end)"#;
+        let load = |modes: [&str; 2], action: &str| {
+            let source = format!(
+                "{}\n{}\nsweets.gesture({{ fingers = 3, direction = 'left', {action} }})",
+                modes[0], modes[1]
+            );
+            sweets_config::load_source(Path::new("/test/sweets.lua"), source.as_bytes())
+                .expect("mode config should load")
+        };
+        let mode = "action = 'mode', argument = 'resize'";
+        for (action, enters_mode) in [
+            (mode, true),
+            ("action = 'close'", false),
+            ("action = 'workspace'", false),
+        ] {
+            let mut input = crate::input::InputState::new(&load([RESIZE, LAUNCH], action));
+            let same = load([RESIZE, LAUNCH], action);
+            let moved = load([LAUNCH, RESIZE], action);
+            assert!(!input.swipe_mode_is_stale(&moved), "no swipe is running");
+            assert!(input.begin_swipe(3, BindingModifiers::new(false, false, false, false), 0));
+            // before and after the direction locks
+            for _ in 0..2 {
+                assert_eq!(input.swipe_mode_is_stale(&moved), enters_mode, "{action}");
+                assert!(!input.swipe_mode_is_stale(&same), "{action}");
+                let _ = input.update_swipe((-20.0, 0.0).into(), 10);
+            }
+        }
     }
 
     #[test]
