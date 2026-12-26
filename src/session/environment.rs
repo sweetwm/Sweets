@@ -174,14 +174,26 @@ fn write_manifest<'a>(path: &Path, names: impl Iterator<Item = &'a str>) -> io::
             "manifest has no parent directory",
         ));
     };
-    let temporary = parent.join(format!(".{MANIFEST_NAME}.{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = fs::OpenOptions::new()
+    // a taken name can be left from a crashed session with the same PID, so it is skipped
+    let mut attempt = 0_u32;
+    let (temporary, mut file) = loop {
+        let temporary = parent.join(format!(
+            ".{MANIFEST_NAME}.{}-{attempt}.tmp",
+            std::process::id()
+        ));
+        match fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(0o600)
             .custom_flags(nix::libc::O_CLOEXEC | nix::libc::O_NOFOLLOW)
-            .open(&temporary)?;
+            .open(&temporary)
+        {
+            Ok(file) => break (temporary, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => attempt += 1,
+            Err(error) => return Err(error),
+        }
+    };
+    let result = (|| {
         for name in names {
             writeln!(file, "{name}")?;
         }
@@ -248,6 +260,33 @@ mod tests {
             true,
         );
         assert!(!available.stale().iter().any(|name| name == "DISPLAY"));
+    }
+
+    #[test]
+    fn a_leftover_staging_file_is_kept_and_does_not_block_the_manifest() {
+        let fixture = Fixture::new();
+        let leftover = fixture.root.join(format!(
+            ".{}.{}-0.tmp",
+            super::MANIFEST_NAME,
+            std::process::id()
+        ));
+        let read = |path: &std::path::Path| {
+            fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+        };
+        fs::write(&leftover, "OTHER\n").expect("test leftover must be writable");
+
+        write_manifest(&fixture.manifest, ["KEEP"].into_iter())
+            .expect("a leftover must not block the manifest");
+        assert_eq!(read(&fixture.manifest), "KEEP\n");
+        assert_eq!(read(&leftover), "OTHER\n");
+
+        // a write that fails after creating its file removes only that file
+        fs::remove_file(&fixture.manifest).expect("test manifest must be removable");
+        fs::create_dir(&fixture.manifest).expect("a directory must block the rename");
+        assert!(write_manifest(&fixture.manifest, ["KEEP"].into_iter()).is_err());
+        assert_eq!(read(&leftover), "OTHER\n");
+        let left = fs::read_dir(&fixture.root).expect("test directory must be readable");
+        assert_eq!(left.count(), 2);
     }
 
     struct Fixture {
