@@ -982,6 +982,19 @@ impl State {
         self.service_quit(loop_handle);
         self.process_output_power_requests();
         self.process_output_management_requests();
+        if let Some(delay) = self
+            .backend
+            .native_mut()
+            .and_then(crate::backend::NativeBackend::take_rebuild_retry)
+        {
+            loop_handle
+                .insert_source(Timer::from_duration(delay), |_, _, state| {
+                    state.retry_refused_output();
+                    TimeoutAction::Drop
+                })
+                .map_err(calloop::Error::from)
+                .context("registering a refused output's retry")?;
+        }
         self.update_hot_corner_timer(loop_handle)?;
         self.process_gamma_requests();
         self.send_pending_color_information();

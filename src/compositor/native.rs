@@ -373,6 +373,24 @@ impl State {
         drop(retired);
     }
 
+    /// rebuilds the outputs again after DRM refused a new output's first frame
+    pub(super) fn retry_refused_output(&mut self) {
+        let Some(backend) = self
+            .backend
+            .native_mut()
+            .filter(|backend| backend.rendering_active())
+        else {
+            debug!("dropped an output retry while the session is paused");
+            return;
+        };
+        match backend.refresh_outputs() {
+            Ok(false) => return,
+            Ok(true) => info!("rebuilt outputs after a refused first frame"),
+            Err(error) => warn!(%error, "retrying a refused output failed"),
+        }
+        self.sync_backend_outputs();
+    }
+
     fn install_dynamic_drm_source(
         &mut self,
         loop_handle: &LoopHandle<'static, State>,

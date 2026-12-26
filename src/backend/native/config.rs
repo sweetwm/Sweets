@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, time::Duration};
 
 use smithay::output::Output;
 use tracing::{debug, info, warn};
@@ -12,7 +12,41 @@ use crate::{
     desktop::{OutputPlacement, OutputPlacementError, OutputPlacementInput},
 };
 
+const REBUILD_RETRY_LIMIT: u8 = 3;
+const REBUILD_RETRY_DELAY: Duration = Duration::from_millis(500);
+
+/// bounded retries for an output left off because DRM refused its first frame for now.
+/// An installed output retries on its own clock, but a new one has none yet
+#[derive(Default)]
+pub(super) struct RebuildRetry {
+    refused: bool,
+    attempts: u8,
+}
+
+impl RebuildRetry {
+    fn take(&mut self) -> Option<Duration> {
+        if !std::mem::take(&mut self.refused) {
+            return None;
+        }
+        if self.attempts == REBUILD_RETRY_LIMIT {
+            warn!("an output stays off until the next monitor event: its first frame was refused");
+            self.attempts = 0;
+            return None;
+        }
+        self.attempts += 1;
+        Some(REBUILD_RETRY_DELAY)
+    }
+}
+
 impl NativeBackend {
+    /// the delay after which to call `refresh_outputs` again, once per refused rebuild
+    pub(crate) fn take_rebuild_retry(&mut self) -> Option<Duration> {
+        // activation rebuilds a paused session's outputs itself
+        self.rendering_active()
+            .then(|| self.rebuild_retry.take())
+            .flatten()
+    }
+
     pub(crate) fn current_placements(
         &self,
     ) -> Result<Vec<OutputPlacement>, crate::desktop::OutputPlacementError> {
@@ -322,15 +356,24 @@ impl NativeBackend {
         let retired_gamma_controls = &mut self.retired_gamma_controls;
         for id in ids {
             if let Some(device) = devices.get_mut(&id) {
-                changed |= device.rebuild_outputs(
-                    desired,
-                    preserved_handles,
-                    &self.power_states,
-                    gamma_outputs,
-                    retired_gamma_controls,
-                )?;
+                changed |= device
+                    .rebuild_outputs(
+                        desired,
+                        preserved_handles,
+                        &self.power_states,
+                        gamma_outputs,
+                        retired_gamma_controls,
+                    )
+                    .inspect_err(|error| {
+                        self.rebuild_retry.refused |= matches!(
+                            error,
+                            NativeBackendError::ConfigureOutput { source, .. }
+                                if source.is_transient_queue_failure()
+                        );
+                    })?;
             }
         }
+        self.rebuild_retry = RebuildRetry::default();
         Ok(changed)
     }
 
@@ -763,9 +806,10 @@ fn log_desired_state(desired: &[DesiredOutputState], changed: bool) {
 mod tests {
     use super::{
         ConnectedOutput, NativeBackendError, OutputPlacementError, PanelPolicy,
-        adaptive_sync_enabled, disable_adaptive_sync, lost_session_access, merge_monitor_rules,
-        placements_for, reset_hdr, reset_overlapping_position, reset_rgb_range,
-        reset_unsupported_mode, resolve_desired_outputs, validate_render_budgets,
+        REBUILD_RETRY_LIMIT, RebuildRetry, adaptive_sync_enabled, disable_adaptive_sync,
+        lost_session_access, merge_monitor_rules, placements_for, reset_hdr,
+        reset_overlapping_position, reset_rgb_range, reset_unsupported_mode,
+        resolve_desired_outputs, validate_render_budgets,
     };
     use crate::backend::output_config::{AdvertisedMode, OutputConfigError, OutputIdentity};
 
@@ -780,6 +824,22 @@ mod tests {
             None,
         )
         .unwrap_or_else(|| panic!("test monitor rule must be valid"))
+    }
+
+    #[test]
+    fn a_refused_rebuild_retries_a_bounded_number_of_times_per_event() {
+        let mut retry = RebuildRetry::default();
+        assert!(retry.take().is_none());
+        // the second round stands for a later monitor event
+        for _ in 0..2 {
+            for _ in 0..REBUILD_RETRY_LIMIT {
+                retry.refused = true;
+                assert!(retry.take().is_some());
+                assert!(retry.take().is_none());
+            }
+            retry.refused = true;
+            assert!(retry.take().is_none());
+        }
     }
 
     #[test]
