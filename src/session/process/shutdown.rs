@@ -15,9 +15,16 @@ use tracing::{info, warn};
 use super::{ProcessLauncher, ProcessTag};
 
 impl ProcessLauncher {
-    pub(crate) fn shutdown_owned(&mut self, term_grace: Duration, kill_grace: Duration) {
+    pub(crate) fn terminate_portable_startups(&self) {
         self.signal_portable_groups(Signal::SIGTERM);
-        self.wait_for_owned(term_grace);
+    }
+
+    pub(crate) fn portable_startups_running(&mut self) -> bool {
+        let _ = self.reap_finished();
+        self.has_portable_startups()
+    }
+
+    pub(crate) fn shutdown_owned(&mut self, kill_grace: Duration) {
         if self.has_portable_startups() {
             self.signal_portable_groups(Signal::SIGKILL);
             self.wait_for_owned(kill_grace);

@@ -142,7 +142,15 @@ impl Runtime {
         state.cancel_active_grabs();
         {
             let runtime = &mut **state;
-            runtime.session.stop(&mut runtime.processes);
+            let deadline = runtime.session.begin_stop(&mut runtime.processes);
+            let display = self.display.as_mut().expect("runtime display is present");
+            while state.processes.portable_startups_running() && Instant::now() < deadline {
+                let _ = display.dispatch_clients(state);
+                let _ = display.flush_clients();
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            let runtime = &mut **state;
+            runtime.session.finish_stop(&mut runtime.processes);
         }
         state.stop_xwm();
         {

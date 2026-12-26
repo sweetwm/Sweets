@@ -37,7 +37,7 @@ fn timed_out_optional_helpers_do_not_block_startup_or_refresh() {
             manager.handle_timeout(Instant::now() + Duration::from_millis(1), &mut processes);
         assert!(next.is_none());
         assert_eq!(manager.phase, StartupPhase::Running);
-        processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+        processes.shutdown_owned(Duration::from_millis(100));
     }
 }
 
@@ -58,7 +58,7 @@ fn timed_out_portal_refresh_does_not_block_startup() {
     let next = manager.handle_timeout(Instant::now() + Duration::from_millis(1), &mut processes);
     assert!(next.is_none());
     assert_eq!(manager.phase, StartupPhase::Running);
-    processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+    processes.shutdown_owned(Duration::from_millis(100));
 }
 
 #[test]
@@ -80,7 +80,7 @@ fn stale_environment_cleanup_precedes_activation_and_target_start() {
 
     assert_eq!(manager.phase, StartupPhase::CleaningEnvironment);
     assert!(manager.helper_deadline.is_some());
-    processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+    processes.shutdown_owned(Duration::from_millis(100));
 }
 
 #[test]
@@ -135,7 +135,7 @@ fn xwayland_display_refresh_waits_for_startup_then_runs_bounded() {
     assert!(!manager.activation_refresh_pending);
     assert_eq!(manager.phase, StartupPhase::RefreshingActivation);
     assert!(manager.helper_deadline.is_some());
-    processes.shutdown_owned(Duration::ZERO, Duration::from_millis(100));
+    processes.shutdown_owned(Duration::from_millis(100));
 }
 
 fn manager_in_phase(phase: StartupPhase) -> SessionManager {
@@ -251,14 +251,19 @@ fn a_timed_out_helpers_late_exit_cannot_finish_its_replacement() {
 }
 
 #[test]
-fn stopping_apps_keep_their_time_once_systemd_took_the_stop_request() {
-    for (systemctl, saved) in [(Some("true"), true), (Some("false"), false), (None, false)] {
+fn stopping_apps_keep_their_time_unless_systemd_refused_the_stop_request() {
+    for (systemctl, scoped, saved) in [
+        (Some("true"), true, true),
+        (Some("false"), true, false),
+        (None, true, false),
+        (None, false, true),
+    ] {
         let mut fixture = ActivationFixture::new();
         let app = fixture.root.join("app");
         let config = fixture.config(&format!("sweets.exec_once({{ {app:?} }})"));
         let mut manager = manager_in_phase(StartupPhase::Running);
         manager.systemctl = systemctl.map(Into::into);
-        manager.systemd_run = Some(fixture.root.join("scope"));
+        manager.systemd_run = scoped.then(|| fixture.root.join("scope"));
         manager.startup_commands = config.startup_commands().to_vec();
         manager.start_commands(&mut fixture.processes);
         let appears = |name: &str, seconds| {
@@ -270,9 +275,17 @@ fn stopping_apps_keep_their_time_once_systemd_took_the_stop_request() {
         };
         assert!(appears("started", 5));
 
-        manager.stop(&mut fixture.processes);
-        let limit = if saved { 5 } else { 1 };
-        assert_eq!(appears("saved", limit), saved, "systemctl: {systemctl:?}");
+        let deadline = manager.begin_stop(&mut fixture.processes);
+        while fixture.processes.portable_startups_running() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        manager.finish_stop(&mut fixture.processes);
+        let limit = if saved { 5 } else { 2 };
+        assert_eq!(
+            appears("saved", limit),
+            saved,
+            "systemctl: {systemctl:?}, scoped: {scoped}"
+        );
     }
 }
 
@@ -323,7 +336,7 @@ impl ActivationFixture {
             ),
             (
                 "app",
-                format!("echo > {root}/started; sleep 0.5; echo > {root}/saved"),
+                format!("trap '' TERM; echo > {root}/started; sleep 1; echo > {root}/saved"),
             ),
         ] {
             let path = fixture.root.join(name);
@@ -346,8 +359,7 @@ impl ActivationFixture {
 
 impl Drop for ActivationFixture {
     fn drop(&mut self) {
-        self.processes
-            .shutdown_owned(Duration::ZERO, Duration::from_secs(1));
+        self.processes.shutdown_owned(Duration::from_secs(1));
         let _ = std::fs::remove_dir_all(&self.root);
     }
 }

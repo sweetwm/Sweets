@@ -225,7 +225,9 @@ impl SessionManager {
         self.helper_deadline
     }
 
-    pub(crate) fn stop(&mut self, processes: &mut ProcessLauncher) {
+    /// asks everything to stop. Until the returned time, the caller waits for the startup
+    /// commands and keeps serving clients: an app may need a reply before it can exit
+    pub(crate) fn begin_stop(&mut self, processes: &mut ProcessLauncher) -> Instant {
         // released before the bounded teardown, so the helper ends on its own
         // pipe rather than on a signal
         self.power_key.stop();
@@ -242,7 +244,13 @@ impl SessionManager {
                 processes.leave_scoped_startups_to_systemd();
             }
         }
-        processes.shutdown_owned(Duration::from_millis(500), Duration::from_millis(100));
+        processes.terminate_portable_startups();
+        // the same time as `TimeoutStopSec` gives a scope
+        Instant::now() + Duration::from_secs(5)
+    }
+
+    pub(crate) fn finish_stop(&mut self, processes: &mut ProcessLauncher) {
+        processes.shutdown_owned(Duration::from_millis(100));
         self.helper_deadline = None;
         self.activation_refresh_pending = false;
         self.phase = StartupPhase::Stopped;
