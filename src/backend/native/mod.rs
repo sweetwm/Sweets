@@ -707,6 +707,15 @@ impl NativeBackend {
         self.session_access == NativeSessionAccess::Active && self.session.is_active()
     }
 
+    /// pauses early when another VT already holds DRM and its pause event is still on the way
+    pub(crate) fn pause_if_access_lost(&mut self) -> bool {
+        let lost = self.devices.values().any(NativeDrmDevice::lost_master);
+        if lost {
+            self.pause_session_devices(NativeSessionAccess::Deactivating);
+        }
+        lost
+    }
+
     fn pause_session_devices(&mut self, state: NativeSessionAccess) {
         self.restore_all_gamma();
         self.session_access = state;
