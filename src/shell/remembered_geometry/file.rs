@@ -186,14 +186,32 @@ fn write(path: &Path, entries: &[Entry]) -> io::Result<()> {
         .truncate(true)
         .mode(0o600)
         .open(&temporary)?;
-    file.write_all(&encoded)?;
-    file.sync_all()?;
-    fs::rename(&temporary, path)
+    let result = file
+        .write_all(&encoded)
+        .and_then(|()| file.sync_all())
+        .and_then(|()| fs::rename(&temporary, path));
+    if result.is_err() {
+        // its name holds this process ID, so no later session would replace it
+        let _ = fs::remove_file(&temporary);
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{LoadError, parse};
+    use super::{FILE_NAME, LoadError, parse, write};
+
+    #[test]
+    fn a_failed_save_leaves_no_staging_file() {
+        let root = std::env::temp_dir().join(format!("sweets-geometry-{}", std::process::id()));
+        let target = root.join(FILE_NAME);
+        std::fs::create_dir_all(&target).expect("a directory blocks the rename");
+        let result = write(&target, &[]);
+        let left = std::fs::read_dir(&root).map(Iterator::count);
+        std::fs::remove_dir_all(&root).expect("test directory is removable");
+        assert!(result.is_err());
+        assert_eq!(left.expect("test directory is readable"), 1);
+    }
 
     #[test]
     fn untrusted_state_file_keeps_only_valid_entries() {
