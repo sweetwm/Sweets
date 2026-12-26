@@ -2,6 +2,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File, Metadata},
     io,
+    net::Shutdown,
     os::{
         fd::{AsFd, BorrowedFd},
         unix::{
@@ -18,11 +19,11 @@ use rustix::fs::{FlockOperation, flock};
 use smithay::reexports::wayland_server::ListeningSocket;
 use tracing::{debug, info, warn};
 
-use crate::ipc::IpcServer;
+use crate::{ipc::IpcServer, protocol::ConnectionData};
 
 use super::{
     ResultContext, RuntimeError, State,
-    listener::{accept_unix, register_listener},
+    listener::{accept_unix, client_room, register_listener},
 };
 
 pub(super) struct NamedSocket {
@@ -87,7 +88,7 @@ pub(super) fn register_wayland_socket(
             handle,
             "wayland",
             socket,
-            |socket| accept_unix(&socket.listener),
+            |socket| client_room().and_then(|()| accept_unix(&socket.listener)),
             accept_client,
         );
         (name, registration)
@@ -104,7 +105,7 @@ pub(super) fn register_wayland_socket(
             handle,
             "wayland",
             socket,
-            ListeningSocket::accept,
+            |socket| client_room().and_then(|()| socket.accept()),
             accept_client,
         );
         (name, registration)
@@ -117,13 +118,31 @@ pub(super) fn register_wayland_socket(
 
 fn accept_client(stream: UnixStream, state: &mut State) {
     let connection_data = state.new_connection_data(&stream);
-    match state
-        .display_handle
-        .insert_client(stream, Arc::new(connection_data))
-    {
-        Ok(_) => debug!("accepted Wayland client"),
+    match insert_client(state, stream, connection_data) {
+        Ok(()) => debug!("accepted Wayland client"),
         Err(error) => warn!(%error, "failed to register Wayland client"),
     }
+}
+
+/// registers an accepted client, or disconnects it when that fails.
+/// `wayland-backend` neither closes nor returns the socket of a client `libwayland` refuses,
+/// which would leave the client waiting for an answer until logout
+pub(super) fn insert_client(
+    state: &mut State,
+    stream: UnixStream,
+    data: ConnectionData,
+) -> io::Result<()> {
+    let peer = stream.try_clone()?;
+    // registering takes one more descriptor. Without one, fail while `stream` still closes itself
+    drop(stream.try_clone()?);
+    state
+        .display_handle
+        .insert_client(stream, Arc::new(data))
+        .map(drop)
+        .inspect_err(|_| {
+            // the abandoned descriptor stays open, but its client sees the end
+            let _ = peer.shutdown(Shutdown::Both);
+        })
 }
 
 struct OwnedPath {

@@ -29,6 +29,14 @@ pub(crate) fn accept_unix(listener: &UnixListener) -> io::Result<Option<UnixStre
     }
 }
 
+/// fails while the descriptors one Wayland client needs are not free, so that it keeps waiting
+/// to be accepted. Those are its socket, its process, and a copy of the socket for each of
+/// `insert_client` and `libwayland`
+pub(super) fn client_room() -> io::Result<()> {
+    let _four = (UnixStream::pair()?, UnixStream::pair()?);
+    Ok(())
+}
+
 /// hands every client of a nonblocking listening socket to `client`.
 /// A refused accept leaves its connection waiting and the socket readable, so the
 /// listener is paused and retried; an error must never reach the event loop and end it
@@ -134,6 +142,11 @@ where
     where
         F: FnMut(Self::Event, &mut ()),
     {
+        // a closing event skipped here is level-triggered and comes back after the pause
+        if let Err(error) = client_room() {
+            callback(Err(error), &mut ());
+            return Ok(PostAction::Continue);
+        }
         let mut accepted = false;
         let action = self.source.process_events(readiness, token, |stream, ()| {
             accepted = true;
