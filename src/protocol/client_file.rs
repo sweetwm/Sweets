@@ -52,10 +52,8 @@ pub(in crate::protocol) fn read_client_file<T: Send + 'static>(
 /// gives back a file that is safe to map, pass on and close on the event loop. All of that can
 /// wait on the file system and cannot be given up, so it has to be a pipe, in memory or on
 /// a local file system. FUSE or a network could stall the compositor for as long as it likes
-#[cfg(target_os = "linux")]
 pub(in crate::protocol) fn local_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
-    // like the seals, a pipe's size is known without asking a file system
-    if fcntl_get_seals(&fd).is_ok() || fcntl(&fd, FcntlArg::F_GETPIPE_SZ).is_ok() {
+    if fcntl_get_seals(&fd).is_ok() || is_pipe(&fd) {
         return Ok(fd);
     }
     read_client_file(File::from(fd), |file| {
@@ -68,6 +66,19 @@ pub(in crate::protocol) fn local_client_file(fd: OwnedFd) -> io::Result<OwnedFd>
             ))
         }
     })
+}
+
+/// like the seals, a pipe's size is known without asking a file system
+#[cfg(target_os = "linux")]
+fn is_pipe(fd: &OwnedFd) -> bool {
+    fcntl(fd, FcntlArg::F_GETPIPE_SZ).is_ok()
+}
+
+/// or a socket. Neither has a position, and asking for one never reaches a file system.
+/// shortcut: this accepts a named pipe on NFS, whose close can wait for the server
+#[cfg(target_os = "freebsd")]
+fn is_pipe(fd: &OwnedFd) -> bool {
+    rustix::fs::tell(fd) == Err(rustix::io::Errno::SPIPE)
 }
 
 /// an overlay is not in the list, because its layers can be on FUSE
@@ -88,10 +99,20 @@ fn is_local(file: &File) -> io::Result<bool> {
     Ok(LOCAL.contains(&(rustix::fs::fstatfs(file)?.f_type as u32)))
 }
 
-/// shortcut: FreeBSD accepts every file system, until fusefs and NFS matter there
-#[cfg(not(target_os = "linux"))]
-pub(in crate::protocol) fn local_client_file(fd: OwnedFd) -> io::Result<OwnedFd> {
-    Ok(fd)
+#[cfg(target_os = "freebsd")]
+fn is_local(file: &File) -> io::Result<bool> {
+    Ok(is_local_mount(&rustix::fs::fstatfs(file)?))
+}
+
+/// the kernel never sets the flag for FUSE and NFS, nor for a nullfs or unionfs over them.
+/// The `/dev` mounted at boot lacks it too, but `/dev/null` has to work
+#[cfg(target_os = "freebsd")]
+fn is_local_mount(mount: &rustix::fs::StatFs) -> bool {
+    mount.f_flags & nix::libc::MNT_LOCAL != 0
+        || mount
+            .f_fstypename
+            .map(|letter| letter as u8)
+            .starts_with(b"devfs\0")
 }
 
 impl Reader {
@@ -238,13 +259,31 @@ mod tests {
         let reader = read_client_file(memory, |_| Ok(std::thread::current().id()));
         assert_eq!(reader.expect("read"), caller);
     }
-    #[cfg(target_os = "linux")]
+
     #[test]
-    fn a_file_to_map_or_pass_on_must_be_local() {
+    fn a_pipe_or_a_file_in_memory_can_be_passed_on() {
         let memory = rustix::fs::memfd_create("test", rustix::fs::MemfdFlags::CLOEXEC);
         assert!(super::local_client_file(memory.expect("memfd")).is_ok());
         let (quiet, _writer) = std::io::pipe().expect("pipe");
         assert!(super::local_client_file(quiet.into()).is_ok());
+    }
+
+    #[cfg(target_os = "freebsd")]
+    #[test]
+    fn a_file_to_map_or_pass_on_must_be_local() {
+        let null = File::open("/dev/null").expect("a device");
+        assert!(super::is_local(&null).expect("its mount"));
+        let program = File::open(std::env::current_exe().expect("path")).expect("a file on disk");
+        let mut mount = rustix::fs::fstatfs(&program).expect("its mount");
+        assert!(super::is_local_mount(&mount));
+        // mounting FUSE or NFS takes root
+        mount.f_flags &= !nix::libc::MNT_LOCAL;
+        assert!(!super::is_local_mount(&mount));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_file_to_map_or_pass_on_must_be_local() {
         let elsewhere = File::open("/proc/self/status").expect("a file on procfs");
         let error = super::local_client_file(elsewhere.into()).expect_err("refused");
         // a busy machine can also run out of time, which refuses the file as well
