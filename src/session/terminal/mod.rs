@@ -9,7 +9,7 @@ use std::{
 
 use calloop::channel;
 use nix::unistd::{AccessFlags, access};
-use tracing::{debug, warn};
+use tracing::debug;
 
 mod query;
 #[cfg(test)]
@@ -75,19 +75,16 @@ impl TerminalWorker {
             .is_some_and(|sender| sender.try_send(request).is_ok())
     }
 
-    pub(crate) fn shutdown(&mut self) {
+    /// tells the worker to stop and hands over its thread to wait for
+    pub(crate) fn stop(&mut self) -> Option<JoinHandle<()>> {
         self.requests.take();
-        if let Some(thread) = self.thread.take()
-            && thread.join().is_err()
-        {
-            warn!("terminal selection worker stopped after a panic");
-        }
+        self.thread.take()
     }
 }
 
 impl Drop for TerminalWorker {
     fn drop(&mut self) {
-        self.shutdown();
+        crate::worker::join_all([self.stop()], crate::worker::STOP_LIMIT);
     }
 }
 

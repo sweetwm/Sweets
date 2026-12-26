@@ -25,6 +25,7 @@ mod session;
 mod shell;
 mod switcher;
 mod system_info;
+mod worker;
 
 fn main() -> ExitCode {
     let command = match cli::parse() {

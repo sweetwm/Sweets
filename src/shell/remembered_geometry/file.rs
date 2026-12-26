@@ -135,21 +135,17 @@ impl GeometryWriter {
         }
     }
 
-    /// the worker drains the last snapshot before it exits
-    pub(crate) fn shutdown(&mut self) {
-        let Some(thread) = self.thread.take() else {
-            return;
-        };
+    /// tells the worker to stop and hands over its thread to wait for.
+    /// It writes the last snapshot before it ends
+    pub(crate) fn stop(&mut self) -> Option<JoinHandle<()>> {
         self.wake.take();
-        if thread.join().is_err() {
-            warn!("remembered window geometry writer stopped after a panic");
-        }
+        self.thread.take()
     }
 }
 
 impl Drop for GeometryWriter {
     fn drop(&mut self) {
-        self.shutdown();
+        crate::worker::join_all([self.stop()], crate::worker::STOP_LIMIT);
     }
 }
 
