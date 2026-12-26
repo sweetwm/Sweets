@@ -7,7 +7,10 @@ use smithay::{
 };
 use tracing::{debug, info, trace};
 
-use crate::{desktop::ViewId, layout::LayoutRect};
+use crate::{
+    desktop::{OutputDescriptor, ViewId},
+    layout::LayoutRect,
+};
 
 use super::{
     SceneSurface, SceneViewImage, ShellState, SurfaceDamagePolicy,
@@ -329,6 +332,40 @@ impl ShellState {
     }
 
     /// re-anchors a held view whose output has gone
+    /// carries every held rectangle along with an output that only changes its global position.
+    ///
+    /// the pixels stay where they are on that monitor, so the change is neither a motion to
+    /// animate nor a place to draw the held image at.
+    pub(super) fn shift_presentation_with_outputs(&mut self, outputs: &[OutputDescriptor]) {
+        for output in outputs {
+            let Some(previous) = self.desktop.output_bounds(output.name()) else {
+                continue;
+            };
+            let next = output.bounds().location;
+            let by = (
+                next.0.saturating_sub(previous.location.0),
+                next.1.saturating_sub(previous.location.1),
+            );
+            if by == (0, 0) {
+                continue;
+            }
+            debug!(
+                output = output.name(),
+                ?by,
+                "moved the held presentation with its output"
+            );
+            self.presentation.presented.shift_output(output.name(), by);
+            if let Some(round) = self
+                .presentation
+                .active
+                .as_mut()
+                .and_then(Transition::as_protocol_mut)
+            {
+                round.shift_output(output.name(), by);
+            }
+        }
+    }
+
     pub(super) fn rehome_views_from_departed_outputs(&mut self) {
         let Some(order) = self.presentation.presented.order().map(<[ViewId]>::to_vec) else {
             return;
@@ -2395,9 +2432,9 @@ mod tests {
 
     use super::scene;
     use super::{
-        CoverKind, PresentedCover, ProtocolTransition, RetainedBackground, SpecialPresentation,
-        Transition, covered_detached_topology_removal, covered_topology_removal,
-        direct_manipulation_completion, held_transaction_chain_is_idle,
+        CoverKind, OutputDescriptor, PresentedCover, PresentedTarget, ProtocolTransition,
+        RetainedBackground, SpecialPresentation, Transition, covered_detached_topology_removal,
+        covered_topology_removal, direct_manipulation_completion, held_transaction_chain_is_idle,
         interactive_resize_completion, move_overlay_order, participates_in_relayout,
         presentation_membership_changed, rebind_barrier, same_presentation_membership,
         select_presented_target, should_begin_relayout, should_skip_superseded_completion,
@@ -3102,12 +3139,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn popup_reconfiguration_waits_for_an_active_transaction() {
-        let mut shell = ShellState::default();
-        assert!(shell.reconfigure_popups_if_transaction_idle());
-
-        shell.presentation.active = Some(Transition::Protocol(ProtocolTransition {
+    fn protocol_round() -> ProtocolTransition {
+        ProtocolTransition {
             generation: 1,
             barrier: Barrier::new(false),
             topology_changed: false,
@@ -3121,9 +3154,79 @@ mod tests {
             blocked_clients: Default::default(),
             layout_reposition: LayoutRepositionPolicy::Disabled,
             keyboard_output_moves: Default::default(),
-        }));
+        }
+    }
+
+    #[test]
+    fn popup_reconfiguration_waits_for_an_active_transaction() {
+        let mut shell = ShellState::default();
+        assert!(shell.reconfigure_popups_if_transaction_idle());
+
+        shell.presentation.active = Some(Transition::Protocol(protocol_round()));
 
         assert!(!shell.reconfigure_popups_if_transaction_idle());
+    }
+
+    #[test]
+    fn an_output_position_change_moves_the_held_view_and_its_round_together() {
+        let output = |name, x| OutputDescriptor::test(name, LayoutRect::new((x, 0), (800, 600)));
+        let mut shell = ShellState::default();
+        shell.sync_output_topology(vec![output("A", 0), output("B", 800)]);
+        let view = ViewId::for_test(1);
+        let held = LayoutRect::new((800, 0), (400, 600));
+        shell.presentation.presented.set_view(
+            view,
+            (held, held),
+            "B".to_owned(),
+            false,
+            crate::shell::appearance::PresentedAppearance::new(
+                Default::default(),
+                Default::default(),
+                0,
+                Default::default(),
+                sweets_config::ViewOpacity::OPAQUE,
+                sweets_config::ViewDim::NONE,
+                None,
+            ),
+            None,
+        );
+        let target = LayoutRect::new((1_200, 0), (400, 600));
+        let mut round = protocol_round();
+        round.targets = vec![(
+            view,
+            PresentedTarget {
+                outer: target,
+                content: target,
+                output_name: "B".to_owned(),
+                confined: false,
+                maximized_to_edges: false,
+                tabs: None,
+            },
+        )];
+        round.target.special_overlay = Some(SpecialPresentation {
+            output_name: "B".to_owned(),
+            bounds: LayoutRect::new((800, 0), (800, 600)),
+        });
+        shell.presentation.active = Some(Transition::Protocol(round));
+
+        // the monitor at the left goes away, so B takes its origin
+        shell.sync_output_topology(vec![output("B", 0)]);
+
+        let moved = LayoutRect::new((0, 0), (400, 600));
+        assert_eq!(shell.presented_view_target(view), Some((moved, moved)));
+        let round = shell
+            .presentation
+            .active
+            .as_ref()
+            .and_then(Transition::as_protocol)
+            .expect("round");
+        let moved = LayoutRect::new((400, 0), (400, 600));
+        assert_eq!(
+            (round.targets[0].1.outer, round.targets[0].1.content),
+            (moved, moved)
+        );
+        let overlay = round.target.special_overlay.as_ref().expect("overlay");
+        assert_eq!(overlay.bounds, LayoutRect::new((0, 0), (800, 600)));
     }
 
     #[test]

@@ -111,6 +111,15 @@ impl TargetMembership {
         &self.order
     }
 
+    pub(super) fn shift_output(&mut self, output_name: &str, by: (i32, i32)) {
+        shift_global_half(
+            &mut self.special_overlay,
+            &mut self.overview,
+            output_name,
+            by,
+        );
+    }
+
     /// A destroyed view cannot survive in a queued target.
     pub(super) fn forget(&mut self, view_id: ViewId, replacement_focus: Option<ViewId>) {
         self.order.retain(|candidate| *candidate != view_id);
@@ -123,6 +132,26 @@ impl TargetMembership {
         }
         if self.focus == Some(view_id) {
             self.focus = replacement_focus;
+        }
+    }
+}
+
+/// an overview tile is re-anchored to its output when it is read, so only the
+/// workspace rectangle its views are measured against moves here.
+fn shift_global_half(
+    special_overlay: &mut Option<SpecialPresentation>,
+    overview: &mut Option<crate::shell::overview::OverviewPresentation>,
+    output_name: &str,
+    by: (i32, i32),
+) {
+    if let Some(overlay) = special_overlay
+        && overlay.output_name == output_name
+    {
+        overlay.bounds.shift(by);
+    }
+    for tile in overview.iter_mut().flatten() {
+        if tile.output_name == output_name {
+            tile.projection.source.shift(by);
         }
     }
 }
@@ -255,6 +284,31 @@ impl PresentedScene {
             }
         }
     }
+
+    /// moves everything held on one output by the distance that output moved
+    pub(super) fn shift_output(&mut self, output_name: &str, by: (i32, i32)) {
+        for view in self.views.values_mut() {
+            if view.output_name != output_name {
+                continue;
+            }
+            view.outer.shift(by);
+            view.content.shift(by);
+            if let Some(drawn) = &mut view.drawn {
+                drawn.outer.shift(by);
+                drawn.content.shift(by);
+            }
+        }
+        if let Some(held) = &mut self.held {
+            shift_global_half(
+                &mut held.special_overlay,
+                &mut held.overview,
+                output_name,
+                by,
+            );
+        }
+        shift_global_half(&mut None, &mut self.settled_overview, output_name, by);
+    }
+
     pub(super) fn set_view(
         &mut self,
         view_id: ViewId,
@@ -519,5 +573,66 @@ mod tests {
         tile.views.clear();
         assert_eq!(target.overview, Some(vec![tile]));
         assert!(target.covers.is_empty());
+    }
+    #[test]
+    fn a_moved_output_carries_only_its_own_half_of_the_sample() {
+        let moved = ViewId::for_test(1);
+        let still = ViewId::for_test(2);
+        let mut scene = scene_with(&[moved, still]);
+        scene.views.get_mut(&still).expect("view").output_name = "DP-2".to_owned();
+        scene.set_view_drawn(
+            moved,
+            Some(crate::shell::transition::resize::ResizeGeometry {
+                outer: rect(),
+                content: rect(),
+            }),
+        );
+        let overlay = SpecialPresentation {
+            output_name: "DP-1".to_owned(),
+            bounds: rect(),
+        };
+        let tile = |output: &str| crate::desktop::overview::OverviewTile {
+            output_name: output.to_owned(),
+            workspace: crate::desktop::WorkspaceId::from_number(1).expect("workspace"),
+            projection: crate::desktop::overview::TileProjection::fitted(
+                rect(),
+                smithay::utils::Rectangle::from_size((50, 50).into()),
+                rect(),
+                1.0,
+            ),
+            selected: true,
+            views: Vec::new(),
+        };
+        let tiles = vec![tile("DP-1"), tile("DP-2")];
+        scene.hold(
+            vec![moved, still],
+            None,
+            Vec::new(),
+            Vec::new(),
+            Some(overlay),
+            Some(tiles.clone()),
+        );
+        scene.settled_overview = Some(tiles);
+
+        scene.shift_output("DP-1", (-30, 5));
+
+        let shifted = LayoutRect::new((-30, 5), (100, 100));
+        let view = scene.view(moved).expect("moved view");
+        assert_eq!(view.target(), (shifted, shifted));
+        let drawn = view.drawn().expect("drawn");
+        assert_eq!((drawn.outer, drawn.content), (shifted, shifted));
+        assert_eq!(
+            scene.view(still).expect("still view").target(),
+            (rect(), rect())
+        );
+        let overlay = scene.special_overlay().flatten().expect("overlay");
+        assert_eq!(overlay.bounds, shifted);
+        for tiles in [
+            scene.overview().flatten().expect("held overview"),
+            scene.settled_overview.as_ref().expect("settled overview"),
+        ] {
+            assert_eq!(tiles[0].projection.source, shifted);
+            assert_eq!(tiles[1].projection.source, rect());
+        }
     }
 }

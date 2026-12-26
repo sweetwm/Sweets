@@ -375,6 +375,34 @@ impl LayerScene {
         settled
     }
 
+    #[cfg(test)]
+    pub(crate) fn start_close_for_test(&mut self, output_name: &str, outer: LayoutRect) {
+        let spec = sweets_config::AnimationsConfig::default()
+            .layer_close()
+            .visual();
+        self.closing.push(LayerCloseTransition {
+            id: LayerId(0),
+            layer: Layer::Top,
+            map_order: 0,
+            output_name: output_name.to_owned(),
+            effects: Vec::new(),
+            shadow: None,
+            dim_around: None,
+            fade: WindowVisibilityFade::travelling(
+                TransitionGeneration::FIRST,
+                outer,
+                ResolvedVisibility::new(
+                    spec,
+                    WindowAnimationDirection::Up,
+                    WindowAnimationDistance::new(40).expect("test distance"),
+                ),
+                1.0,
+                VisibilityDirection::Out,
+            ),
+            block_out_from: sweets_config::BlockOutFrom::default(),
+        });
+    }
+
     /// every live close, for the animation profiler.
     pub(crate) fn close_animation_members(&self) -> Vec<(u64, u64, String)> {
         self.closing
