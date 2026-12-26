@@ -200,6 +200,9 @@ impl NativeBackend {
         if backend.session.is_active() && !backend.has_outputs() {
             return Err(NativeBackendError::NoUsableOutputs);
         }
+        for device in backend.devices.values() {
+            device.turn_off_unused_screens();
+        }
         let active = backend
             .devices
             .values()
@@ -306,6 +309,9 @@ impl NativeBackend {
                     Err(error) => {
                         warn!(%error, "failed to repair outputs after session activation");
                     }
+                }
+                for device in self.devices.values() {
+                    device.turn_off_unused_screens();
                 }
                 self.session_access = NativeSessionAccess::Active;
                 self.restore_all_gamma();

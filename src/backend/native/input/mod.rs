@@ -13,7 +13,11 @@ use sweets_config::InputSelector;
 use tracing::{debug, info, trace, warn};
 
 pub(super) use self::overrides::InputOverrides;
-use super::{NativeBackend, input_device::NativeInputDevice, switch::SwitchUpdate};
+use super::{
+    NativeBackend,
+    input_device::NativeInputDevice,
+    switch::{SwitchUpdate, shut_lid_away},
+};
 
 /// removed switch devices whose last state is kept, laptop has one or two
 const RETAINED_SWITCH_LIMIT: usize = 8;
@@ -73,6 +77,7 @@ impl NativeBackend {
             .input_devices
             .values()
             .filter_map(NativeInputDevice::lid_state)
+            .chain(shut_lid_away(&self.retained_switches))
         {
             lid = Some(lid.unwrap_or(false) || state == sweets_ipc::SwitchState::On);
         }
