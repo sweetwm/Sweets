@@ -30,7 +30,6 @@ use std::{
     error::Error,
     ffi::OsString,
     fmt,
-    sync::Arc,
     time::Instant,
 };
 
@@ -1049,7 +1048,7 @@ impl State {
                 move |stream, state: &mut State| {
                     trace!(?sandbox, "accepted restricted security-context client");
                     let data = state.new_restricted_connection_data(&stream, sandbox.clone());
-                    if let Err(error) = state.display_handle.insert_client(stream, Arc::new(data)) {
+                    if let Err(error) = socket::insert_client(state, stream, data) {
                         error!(%error, "failed to register restricted Wayland client");
                     }
                 },

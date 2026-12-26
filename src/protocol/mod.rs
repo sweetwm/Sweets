@@ -109,7 +109,7 @@ use self::{
     surface::{dmabuf, state as surface_state},
     xdg_foreign::XdgForeignState,
 };
-use client::ConnectionData;
+pub(crate) use client::ConnectionData;
 
 pub(crate) struct State {
     runtime: Option<Box<crate::compositor::RuntimeData>>,
