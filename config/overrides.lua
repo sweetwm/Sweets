@@ -59,12 +59,25 @@
 -- Set environment variables for future commands.
 -- https://sweetwm.org/docs/configuration/environment
 --
+-- Run Firefox natively on Wayland. Newer Firefox does this by default.
 -- sweets.env("MOZ_ENABLE_WAYLAND", "1")
+--
+-- Theme Qt apps (style, fonts, icons) with qt5ct. Needs qt5ct installed.
 -- sweets.env("QT_QPA_PLATFORMTHEME", "qt5ct")
+--
+-- Run Qt apps on Wayland, falling back to X11.
 -- sweets.env("QT_QPA_PLATFORM", "wayland;xcb")
+--
+-- Hide Qt's own title bars. Tiled windows don't need them.
 -- sweets.env("QT_WAYLAND_DISABLE_WINDOWDECORATION", "1")
+--
+-- Run GTK apps on Wayland, then X11, then any other backend.
 -- sweets.env("GDK_BACKEND", "wayland,x11,*")
+--
+-- Run SDL apps and games on Wayland, falling back to X11.
 -- sweets.env("SDL_VIDEODRIVER", "wayland,x11")
+--
+-- Fix blank or gray windows in Java (AWT/Swing) apps.
 -- sweets.env("_JAVA_AWT_WM_NONREPARENTING", "1")
 
 -- Input method (Fcitx5). Leave GTK_IM_MODULE unset so GTK uses native Wayland input.
