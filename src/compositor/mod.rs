@@ -58,11 +58,14 @@ use crate::{
 pub(crate) use crate::protocol::State;
 
 pub fn run(
-    config: &crate::config::StartupConfig,
+    config: crate::config::StartupConfig,
     backend: crate::backend::BackendMode,
     socket_name: Option<&str>,
 ) -> Result<(), RuntimeError> {
-    Runtime::new(config, backend, socket_name)?.run()
+    let runtime = Runtime::new(&config, backend, socket_name)?;
+    // a reload replaces everything in here, so do not keep it for the whole session
+    drop(config);
+    runtime.run()
 }
 
 struct Runtime {

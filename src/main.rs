@@ -84,7 +84,7 @@ fn main() -> ExitCode {
     let config = startup_config(backend.into());
     tracing::info!(version = env!("CARGO_PKG_VERSION"), "starting Sweets");
 
-    match compositor::run(&config, backend, socket.as_deref()) {
+    match compositor::run(config, backend, socket.as_deref()) {
         Ok(()) => {
             tracing::info!("Sweets stopped cleanly");
             ExitCode::SUCCESS

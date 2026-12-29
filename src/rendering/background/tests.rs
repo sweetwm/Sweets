@@ -43,6 +43,12 @@ fn artwork_replacement_and_removal_damage_once_with_stable_idle_identity() {
         .expect("cached SVG");
     assert_eq!(identity, (idle.id().clone(), idle.current_commit()));
     assert!(tracker.damage_output(1, &[idle]).expect("idle").0.is_none());
+    let mut other_output = BackgroundRenderer::default();
+    other_output.replace_artwork(Some(&artwork));
+    let shared = other_output
+        .prepare_artwork(&mut renderer, size, 1.5)
+        .expect("shared SVG");
+    assert_eq!(identity.0, *shared.id(), "outputs must share one picture");
     artwork.opacity = 50;
     assert!(background.replace_artwork(Some(&artwork)));
     let changed = background
