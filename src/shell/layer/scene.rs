@@ -697,7 +697,7 @@ pub(super) fn output_bounds(output: &Output) -> Rectangle<i32, Logical> {
     Rectangle::new(output.current_location(), size)
 }
 
-pub(super) fn root_surface(surface: &WlSurface) -> WlSurface {
+pub(in crate::shell) fn root_surface(surface: &WlSurface) -> WlSurface {
     let mut root = surface.clone();
     while let Some(parent) = get_parent(&root) {
         root = parent;

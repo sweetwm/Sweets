@@ -124,9 +124,7 @@ impl ShellState {
                 (root == Some(&surface.surface)
                     || self.popup_root_view(&surface.surface) == Some(id)
                     || self.unmanaged_x11_owner(&surface.surface) == Some(id))
-                    && surface
-                        .visibility
-                        .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
+                    && surface.has_visible_area()
             });
         }
         let tiles = self.current_overview_presentation();

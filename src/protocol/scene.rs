@@ -457,15 +457,27 @@ impl State {
 
     /// whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
-        self.surface_visibility()(surface)
+        self.surface_visibility(|surface| self.shell.scene_contains_surface(surface))(surface)
     }
 
     pub(in crate::protocol) fn retain_visible_surfaces(&self, surfaces: &mut Vec<WlSurface>) {
-        surfaces.retain(self.surface_visibility());
+        // one shell scene answers for the whole batch
+        let scene = OnceCell::new();
+        surfaces.retain(self.surface_visibility(|surface| {
+            scene
+                .get_or_init(|| self.shell.scene_surfaces())
+                .iter()
+                .any(|visible| {
+                    visible.has_visible_area() && surface_tree_contains(&visible.surface, surface)
+                })
+        }));
     }
 
-    /// shares scene data across one batch while preserving the input-method and layer fast paths
-    fn surface_visibility(&self) -> impl Fn(&WlSurface) -> bool + '_ {
+    /// asks the lock screen, or input methods and layers before the costlier `shell_contains`
+    fn surface_visibility<'a>(
+        &'a self,
+        shell_contains: impl Fn(&WlSurface) -> bool + 'a,
+    ) -> impl Fn(&WlSurface) -> bool + 'a {
         let locked = self.is_session_locked();
         let scene = OnceCell::new();
         let fullscreen = OnceCell::new();
@@ -481,15 +493,7 @@ impl State {
                     surface,
                     fullscreen.get_or_init(|| self.shell.presented_fullscreen_output_names()),
                 )
-                || scene
-                    .get_or_init(|| self.shell.scene_surfaces())
-                    .iter()
-                    .any(|visible| {
-                        visible
-                            .visibility
-                            .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
-                            && surface_tree_contains(&visible.surface, surface)
-                    })
+                || shell_contains(surface)
         }
     }
 
