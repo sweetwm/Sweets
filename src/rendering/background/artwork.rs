@@ -1,15 +1,9 @@
 use smithay::{
-    backend::{
-        allocator::Fourcc,
-        renderer::{
-            element::{
-                Kind,
-                memory::{MemoryRenderBuffer, MemoryRenderBufferRenderElement},
-            },
-            gles::GlesRenderer,
-        },
+    backend::renderer::{
+        element::{Kind, memory::MemoryRenderBufferRenderElement},
+        gles::GlesRenderer,
     },
-    utils::{Logical, Physical, Point, Rectangle, Size, Transform},
+    utils::{Logical, Physical, Point, Rectangle, Size},
 };
 
 use super::super::upload::UploadLatch;
@@ -17,7 +11,6 @@ use crate::config::artwork::Artwork;
 
 pub(super) struct ArtworkRenderer {
     artwork: Artwork,
-    buffer: MemoryRenderBuffer,
     upload: UploadLatch,
 }
 
@@ -25,14 +18,6 @@ impl ArtworkRenderer {
     pub(super) fn new(artwork: &Artwork) -> Self {
         Self {
             artwork: artwork.clone(),
-            buffer: MemoryRenderBuffer::from_slice(
-                &artwork.pixels,
-                Fourcc::Abgr8888,
-                artwork.size,
-                1,
-                Transform::Normal,
-                None,
-            ),
             upload: UploadLatch::default(),
         }
     }
@@ -69,7 +54,7 @@ impl ArtworkRenderer {
         let element = MemoryRenderBufferRenderElement::from_buffer(
             renderer,
             location.to_f64(),
-            &self.buffer,
+            &self.artwork.buffer,
             Some(f32::from(self.artwork.opacity) / 100.0),
             // Smithay otherwise uses the destination size as the source crop.
             Some(Rectangle::from_size(natural)),

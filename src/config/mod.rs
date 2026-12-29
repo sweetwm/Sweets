@@ -421,6 +421,14 @@ impl ReloadCandidate {
     pub(crate) fn artwork(&self) -> &Option<artwork::Artwork> {
         &self.artwork
     }
+
+    /// keeps the active artwork when the reload prepared the same picture again
+    pub(crate) fn reuse_artwork(&mut self, active: &Option<artwork::Artwork>) {
+        if self.artwork == *active {
+            self.artwork.clone_from(active);
+        }
+    }
+
     pub(crate) fn path(&self) -> &std::path::Path {
         &self.path
     }

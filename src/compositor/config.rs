@@ -94,8 +94,9 @@ impl State {
     fn apply_reload_candidate(
         &mut self,
         generation: u64,
-        candidate: crate::config::ReloadCandidate,
+        mut candidate: crate::config::ReloadCandidate,
     ) {
+        candidate.reuse_artwork(self.active_config.artwork());
         let path = candidate.path().to_path_buf();
         let origin = candidate.origin();
         let window_rule_deprecation = candidate.config().window_rule_deprecation();

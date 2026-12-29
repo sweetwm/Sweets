@@ -1,11 +1,15 @@
 //! artwork is read and rasterized before startup or on the config worker
 
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::path::{Path, PathBuf};
 
 use resvg::tiny_skia;
+use smithay::{
+    backend::{
+        allocator::Fourcc,
+        renderer::element::memory::{MemoryBuffer, MemoryRenderBuffer},
+    },
+    utils::Transform,
+};
 use sweets_config::{Config, ConfigError};
 
 const MAX_BYTES: u64 = 256 * 1024;
@@ -14,12 +18,23 @@ const RASTER_SCALE: f32 = 4.0;
 const LOGO: &[u8] = include_bytes!("../rendering/background/sweets-logo.svg");
 
 /// immutable premultiplied RGBA pixels shared by every output and reload baseline
-#[derive(Clone, Debug, Eq, PartialEq)]
+///
+/// clones share both the pixels and the texture uploaded for each GPU
+#[derive(Clone, Debug)]
 pub(crate) struct Artwork {
-    pub(crate) pixels: Arc<[u8]>,
+    pixels: MemoryBuffer,
+    pub(crate) buffer: MemoryRenderBuffer,
     pub(crate) size: (i32, i32),
     pub(crate) width: u16,
     pub(crate) opacity: u8,
+}
+
+impl PartialEq for Artwork {
+    fn eq(&self, other: &Self) -> bool {
+        (self.size, self.width, self.opacity) == (other.size, other.width, other.opacity)
+            // clones share their pixels, so skip comparing megabytes with themselves
+            && (std::ptr::eq(&*self.pixels, &*other.pixels) || *self.pixels == *other.pixels)
+    }
 }
 
 pub(crate) fn load(
@@ -62,9 +77,12 @@ pub(crate) fn load(
         tiny_skia::Transform::from_scale(factor, factor),
         &mut pixels.as_mut(),
     );
+    let size = (width as i32, height as i32);
+    let pixels = MemoryBuffer::from_slice(pixels.data(), Fourcc::Abgr8888, size);
     Ok(Some(Artwork {
-        pixels: Arc::from(pixels.data()),
-        size: (width as i32, height as i32),
+        buffer: MemoryRenderBuffer::from_memory(pixels.clone(), 1, Transform::Normal, None),
+        pixels,
+        size,
         width: artwork.width(),
         opacity: artwork.opacity(),
     }))
