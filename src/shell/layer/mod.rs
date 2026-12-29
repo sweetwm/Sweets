@@ -19,6 +19,7 @@ mod lifecycle;
 mod scene;
 mod transition;
 
+pub(in crate::shell) use scene::root_surface;
 pub(crate) use transition::LayerAnimationRefusal;
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -408,7 +409,7 @@ impl LayerScene {
     }
 
     fn record_index_for_surface(&self, surface: &WlSurface) -> Option<usize> {
-        let root = scene::root_surface(surface);
+        let root = root_surface(surface);
         self.records.iter().position(|record| {
             record.surface.wl_surface() == &root
                 || PopupManager::popups_for_surface(record.surface.wl_surface())

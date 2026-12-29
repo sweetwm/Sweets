@@ -19,6 +19,7 @@ use super::{
         effect::{backdrop_blur_alpha, popup_blur_element},
         visual::ViewBlurParameters,
     },
+    layer::root_surface,
     popup::effective_geometry,
 };
 use crate::{
@@ -170,6 +171,12 @@ struct SpecialBlurParameters {
 }
 
 impl SceneSurface {
+    /// false once Overview projects the surface out of view
+    pub(crate) fn has_visible_area(&self) -> bool {
+        self.visibility
+            .is_none_or(|bounds| bounds.size.w > 0 && bounds.size.h > 0)
+    }
+
     pub(crate) fn visible_on_output(
         &self,
         output_name: &str,
@@ -634,65 +641,108 @@ impl ShellState {
         let overview = self.presented_overview();
         let mut scene = self.unmanaged_x11_scene_surfaces();
         self.project_unmanaged_surfaces(overview.as_ref(), &mut scene);
-        scene.extend(
-            self.visual_presentation_order()
-                .into_iter()
-                .filter(|id| {
-                    self.tab_member_visibility(*id)
-                        != Some(super::transition::visibility::VisibilityDirection::Out)
-                })
-                .filter_map(|id| {
-                    let frame = self.window_visual_frame(id)?;
-                    let appearance = frame.appearance();
-                    let root = frame.root().clone();
-                    let mut surfaces = PopupManager::popups_for_surface(&root)
-                        .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
-                        .map(|(popup, offset)| {
-                            let (opacity, protocol_blur) = match &popup {
-                                PopupKind::Xdg(_) => (
-                                    if self.gaming_mode {
-                                        1.0
-                                    } else {
-                                        appearance.popup_opacity()
-                                    },
-                                    self.protocol_blur_for_popup(appearance),
-                                ),
-                                _ => (1.0, self.protocol_blur_for_appearance(appearance)),
-                            };
-                            let projection = frame
-                                .geometry()
-                                .popup_projection(offset, effective_geometry(&popup));
-                            SceneSurface {
-                                snapshot_opacity: None,
-                                surface: popup.wl_surface().clone(),
-                                location: projection.surface_location,
-                                clip: frame.output_clip(),
-                                visibility: Some(projection.visibility),
-                                output_name: frame.output_name().to_owned(),
-                                image: SceneViewImage::Unrelated,
-                                damage_policy: SurfaceDamagePolicy::Tracked,
-                                rounding: None,
-                                border_ring: None,
-                                opacity,
-                                protocol_blur,
-                                optimized_blur_source: false,
-                                exclusive_output: frame.output_clip().is_some(),
-                                special: frame.special(),
-                            }
-                        })
-                        .collect::<Vec<_>>();
-                    let mut root =
-                        frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
-                    // callback scenes identify every live root, even without a display cache entry
-                    root.image = SceneViewImage::Refresh(id.into());
-                    surfaces.push(root);
-                    self.project_scene_surfaces(overview.as_ref(), id, &mut surfaces);
-                    Some(surfaces)
-                })
-                .flatten()
-                .collect::<Vec<_>>(),
-        );
+        for id in self.visual_presentation_order() {
+            scene.extend(self.view_scene_surfaces(overview.as_ref(), id));
+        }
         scene
+    }
+
+    /// one view's part of `scene_surfaces`
+    fn view_scene_surfaces(
+        &self,
+        overview: Option<&super::overview::OverviewPresentation>,
+        id: ViewId,
+    ) -> Vec<SceneSurface> {
+        if self.tab_member_visibility(id)
+            == Some(super::transition::visibility::VisibilityDirection::Out)
+        {
+            return Vec::new();
+        }
+        let Some(frame) = self.window_visual_frame(id) else {
+            return Vec::new();
+        };
+        let appearance = frame.appearance();
+        let root = frame.root().clone();
+        let mut surfaces = PopupManager::popups_for_surface(&root)
+            .filter(|(popup, _)| self.popup_is_mapped(popup.wl_surface()))
+            .map(|(popup, offset)| {
+                let (opacity, protocol_blur) = match &popup {
+                    PopupKind::Xdg(_) => (
+                        if self.gaming_mode {
+                            1.0
+                        } else {
+                            appearance.popup_opacity()
+                        },
+                        self.protocol_blur_for_popup(appearance),
+                    ),
+                    _ => (1.0, self.protocol_blur_for_appearance(appearance)),
+                };
+                let projection = frame
+                    .geometry()
+                    .popup_projection(offset, effective_geometry(&popup));
+                SceneSurface {
+                    snapshot_opacity: None,
+                    surface: popup.wl_surface().clone(),
+                    location: projection.surface_location,
+                    clip: frame.output_clip(),
+                    visibility: Some(projection.visibility),
+                    output_name: frame.output_name().to_owned(),
+                    image: SceneViewImage::Unrelated,
+                    damage_policy: SurfaceDamagePolicy::Tracked,
+                    rounding: None,
+                    border_ring: None,
+                    opacity,
+                    protocol_blur,
+                    optimized_blur_source: false,
+                    exclusive_output: frame.output_clip().is_some(),
+                    special: frame.special(),
+                }
+            })
+            .collect::<Vec<_>>();
+        let mut root = frame.root_scene_surface(self.protocol_blur_for_appearance(appearance));
+        // callback scenes identify every live root, even without a display cache entry
+        root.image = SceneViewImage::Refresh(id.into());
+        surfaces.push(root);
+        self.project_scene_surfaces(overview, id, &mut surfaces);
+        surfaces
+    }
+
+    /// whether `scene_surfaces` shows `surface` or the window it is part of
+    pub(crate) fn scene_contains_surface(&self, surface: &WlSurface) -> bool {
+        let root = root_surface(surface);
+        let shown = |scene: &[SceneSurface]| {
+            scene
+                .iter()
+                .any(|visible| visible.surface == root && visible.has_visible_area())
+        };
+        if self
+            .unmanaged_x11
+            .iter()
+            .any(|window| window.root.as_ref() == Some(&root))
+        {
+            let mut scene = self.unmanaged_x11_scene_surfaces();
+            self.project_unmanaged_surfaces(self.presented_overview().as_ref(), &mut scene);
+            if shown(&scene) {
+                return true;
+            }
+        }
+        // the scene takes popups from this tree, so it decides the owner too
+        let popup = self.popup_is_mapped(&root);
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|view| {
+                view.root_surface() == &root
+                    || popup
+                        && PopupManager::popups_for_surface(view.root_surface())
+                            .any(|(popup, _)| popup.wl_surface() == &root)
+            })
+            .map(|view| view.id())
+        else {
+            return false;
+        };
+        self.visual_presentation_order().contains(&id)
+            && shown(&self.view_scene_surfaces(self.presented_overview().as_ref(), id))
     }
 
     fn outgoing_elements_for_capture(
