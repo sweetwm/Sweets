@@ -434,6 +434,10 @@ impl State {
                 self.sync_workspace_protocol();
             }
             self.repair_pointer();
+            // dead surfaces cannot leave their outputs, so drop them from the lists here
+            for output in &self.outputs {
+                output.output.cleanup();
+            }
         }
         self.finish_virtual_pointer_retirements();
     }
