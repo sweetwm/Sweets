@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    desktop::OutputDescriptor,
+    desktop::{OutputDescriptor, XdgMembership},
     layout::{LayoutKind, LayoutRect},
 };
 
@@ -1063,4 +1063,38 @@ fn tab_reorder_preserves_dormant_members_and_refuses_a_stale_target() {
     assert!(desktop.view(views[1]).expect("dormant").minimized);
     desktop.unmap_view(views[3]);
     assert!(!desktop.reorder_tab(views[0], target));
+}
+
+#[test]
+fn suspension_excludes_only_tabs_that_can_never_be_visible() {
+    let (mut desktop, views, _) = desktop(6);
+    group(&mut desktop, &views[..3]);
+    group(&mut desktop, &views[4..]);
+    desktop.focus(views[5]);
+    desktop.focus(views[1]);
+    let excluded = |desktop: &DesktopState| {
+        let groups = desktop.group_memberships();
+        views
+            .iter()
+            .copied()
+            .filter(|id| {
+                let excluded =
+                    desktop.xdg_membership(*id, &groups) == Some(XdgMembership::Excluded);
+                assert_ne!(excluded, desktop.is_visible(*id));
+                excluded
+            })
+            .collect::<Vec<_>>()
+    };
+    let inactive = [views[0], views[2], views[4]];
+    assert_eq!(excluded(&desktop), inactive);
+    // a lifted group still shows the tab being dragged
+    let grab = desktop
+        .begin_tiled_move(views[1], crate::desktop::TiledMoveAnchor::Preserve)
+        .expect("lift");
+    assert_eq!(excluded(&desktop), inactive);
+    desktop.cancel_tiled_move(&grab);
+    // the group falls back to another tab once the shown one is minimized
+    assert!(desktop.set_minimized(views[1], true));
+    assert_eq!(excluded(&desktop).len(), 3);
+    assert!(excluded(&desktop).contains(&views[1]));
 }
