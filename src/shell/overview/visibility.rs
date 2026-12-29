@@ -96,10 +96,20 @@ impl ShellState {
 
 impl ShellState {
     pub(in crate::shell) fn view_is_drawn(&self, id: ViewId, target: bool) -> bool {
+        self.view_is_drawn_when(id, target, || self.desktop.is_visible(id))
+    }
+
+    /// `view_is_drawn` for a caller that already knows part of `visible`
+    pub(in crate::shell) fn view_is_drawn_when(
+        &self,
+        id: ViewId,
+        target: bool,
+        visible: impl Fn() -> bool,
+    ) -> bool {
         let projected =
             self.overview_scrolling() || (!target && self.presented_overview_has_viewport());
         if !projected {
-            return self.desktop.is_visible(id);
+            return visible();
         }
         if !target {
             let root = self
@@ -118,7 +128,7 @@ impl ShellState {
         }
         let tiles = self.current_overview_presentation();
         let Some(tiles) = tiles else {
-            return self.desktop.is_visible(id);
+            return visible();
         };
         let Some(tile) = tiles.iter().find(|tile| tile.views.contains(&id)) else {
             return false;
@@ -128,7 +138,7 @@ impl ShellState {
             .as_ref()
             .and_then(|_| self.overview_ghost_projection(id))
             .unwrap_or(tile.projection);
-        self.desktop.is_visible(id)
+        visible()
             && self.desktop.target(id).is_some_and(|bounds| {
                 let bounds =
                     smithay::utils::Rectangle::new(bounds.location.into(), bounds.size.into());

@@ -568,6 +568,16 @@ struct WorkspacePin {
     monitors: Vec<sweets_config::MonitorSelector>,
 }
 
+/// how a mapped view's membership bears on XDG suspension
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum XdgMembership {
+    Shown,
+    /// its workspace is on no output, though Overview may still draw it
+    OffOutput,
+    /// minimized, an inactive tab or outside the shown special family, so never visible
+    Excluded,
+}
+
 #[derive(Clone)]
 pub(crate) struct DesktopState {
     views: Vec<ViewRecord>,
@@ -962,29 +972,36 @@ impl DesktopState {
                 .is_some_and(|view| self.cover_for_workspace(view.workspace).is_none())
     }
 
-    /// Hidden membership for XDG suspension. A cover alone leaves the client awake.
-    pub(crate) fn xdg_hidden_membership(&self, id: ViewId) -> Option<bool> {
+    /// Membership for XDG suspension. A cover alone leaves the client awake.
+    /// `groups` comes from `group_memberships`, so a pass over every view walks each group once.
+    pub(crate) fn xdg_membership(
+        &self,
+        id: ViewId,
+        groups: &HashMap<ViewId, GroupMembership>,
+    ) -> Option<XdgMembership> {
         let view = self
             .view(id)
             .filter(|view| view.lifecycle == ViewLifecycle::Mapped && view.closing.is_none())?;
-        Some(
-            view.minimized
-                || self.output_id_for_workspace(view.workspace).is_none()
-                || !self.special_allows_view(id)
-                || !self.special_parent_is_shown(id)
-                || (view.mode == ViewMode::Tiled
-                    && view.presentation == ViewPresentation::Normal
-                    && view.group.is_some()
-                    && self.group_shown(id).is_some_and(|shown| shown != id)),
-        )
+        let excluded = view.minimized
+            || !self.special_allows_view(id)
+            || !self.special_parent_is_shown(id)
+            || (view.mode == ViewMode::Tiled
+                && view.presentation == ViewPresentation::Normal
+                && groups.get(&id).is_some_and(|group| !group.shown));
+        Some(if excluded {
+            XdgMembership::Excluded
+        } else if self.output_id_for_workspace(view.workspace).is_none() {
+            XdgMembership::OffOutput
+        } else {
+            XdgMembership::Shown
+        })
     }
 
     pub(crate) fn is_visible(&self, id: ViewId) -> bool {
-        self.is_shown_in_workspace(id)
+        self.view(id)
+            .is_some_and(|view| self.drawn_output_for_workspace(view.workspace).is_some())
+            && self.is_shown_in_workspace(id)
             && self.scratchpad_cover_obscuring(id).is_none()
-            && self
-                .view(id)
-                .is_some_and(|view| self.drawn_output_for_workspace(view.workspace).is_some())
     }
 
     /// layout visibility without requiring the workspace to be displayed
@@ -1491,7 +1508,9 @@ impl DesktopState {
     }
 
     fn view(&self, id: ViewId) -> Option<&ViewRecord> {
-        self.views.iter().find(|view| view.id == id)
+        // ids only grow and nothing reorders the list, so it stays sorted
+        let index = self.views.binary_search_by_key(&id, |view| view.id).ok()?;
+        self.views.get(index)
     }
 
     fn workspace(&self, id: WorkspaceRef) -> Option<&WorkspaceRecord> {

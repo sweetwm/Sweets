@@ -2,7 +2,10 @@
 
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
-use crate::{capture::ScenePurpose, desktop::ViewId};
+use crate::{
+    capture::ScenePurpose,
+    desktop::{ViewId, XdgMembership},
+};
 
 use super::{ShellState, View};
 
@@ -39,21 +42,23 @@ impl ShellState {
     }
 
     pub(crate) fn refresh_xdg_suspension(&mut self, capture_demand: &[ViewId]) {
+        let groups = self.desktop.group_memberships();
         for index in 0..self.views.len() {
             let view = &self.views[index];
             let id = view.id();
             if view.is_x11() {
                 continue;
             }
-            let Some(hidden) = self.desktop.xdg_hidden_membership(id) else {
+            let Some(membership) = self.desktop.xdg_membership(id, &groups) else {
                 continue;
             };
-            let suspended = hidden
+            let visible = || membership == XdgMembership::OffOutput && self.desktop.is_visible(id);
+            let suspended = membership != XdgMembership::Shown
                 && (self.desktop.is_minimized(id) || !needs_unfocused_frames(view, capture_demand))
                 && !self.held_presentation_contains(id)
                 && self.workspace_preview_target(id).is_none()
-                && !self.view_is_drawn(id, true)
-                && !self.view_is_drawn(id, false);
+                && !self.view_is_drawn_when(id, true, visible)
+                && !self.view_is_drawn_when(id, false, visible);
             self.views[index].set_xdg_suspended(suspended);
         }
     }
