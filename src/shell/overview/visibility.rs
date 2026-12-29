@@ -1,3 +1,5 @@
+use std::{cell::OnceCell, collections::HashSet};
+
 use smithay::utils::Rectangle;
 
 use crate::{
@@ -99,14 +101,16 @@ impl ShellState {
 
 impl ShellState {
     pub(in crate::shell) fn view_is_drawn(&self, id: ViewId, target: bool) -> bool {
-        self.view_is_drawn_when(id, target, || self.desktop.is_visible(id))
+        self.view_is_drawn_when(id, target, &OnceCell::new(), || self.desktop.is_visible(id))
     }
 
-    /// `view_is_drawn` for a caller that already knows part of `visible`
+    /// `view_is_drawn` for a caller that already knows part of `visible`.
+    /// `drawn` holds `views_in_scene`, so a pass over every view builds one scene.
     pub(in crate::shell) fn view_is_drawn_when(
         &self,
         id: ViewId,
         target: bool,
+        drawn: &OnceCell<HashSet<ViewId>>,
         visible: impl Fn() -> bool,
     ) -> bool {
         let projected =
@@ -115,17 +119,7 @@ impl ShellState {
             return visible();
         }
         if !target {
-            let root = self
-                .views
-                .iter()
-                .find(|view| view.id() == id)
-                .map(|view| view.root_surface());
-            return self.scene_surfaces().iter().any(|surface| {
-                (root == Some(&surface.surface)
-                    || self.popup_root_view(&surface.surface) == Some(id)
-                    || self.unmanaged_x11_owner(&surface.surface) == Some(id))
-                    && surface.has_visible_area()
-            });
+            return drawn.get_or_init(|| self.views_in_scene()).contains(&id);
         }
         let tiles = self.current_overview_presentation();
         let Some(tiles) = tiles else {
@@ -156,6 +150,28 @@ impl ShellState {
                 };
                 crosses_viewport(source.projection, projection, bounds)
             })
+    }
+
+    /// views the scene shows through their window, a popup or an X11 menu
+    fn views_in_scene(&self) -> HashSet<ViewId> {
+        self.scene_surfaces()
+            .iter()
+            .filter(|surface| surface.has_visible_area())
+            .flat_map(|surface| {
+                let surface = &surface.surface;
+                let window = self
+                    .views
+                    .iter()
+                    .find(|view| view.root_surface() == surface)
+                    .map(|view| view.id());
+                [
+                    window,
+                    self.popup_root_view(surface),
+                    self.unmanaged_x11_owner(surface),
+                ]
+            })
+            .flatten()
+            .collect()
     }
 }
 

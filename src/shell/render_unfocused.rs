@@ -1,5 +1,7 @@
 //! frame pacing for windows drawn on no output
 
+use std::cell::OnceCell;
+
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
 
 use crate::{
@@ -43,6 +45,7 @@ impl ShellState {
 
     pub(crate) fn refresh_xdg_suspension(&mut self, capture_demand: &[ViewId]) {
         let groups = self.desktop.group_memberships();
+        let drawn = OnceCell::new();
         for index in 0..self.views.len() {
             let view = &self.views[index];
             let id = view.id();
@@ -57,8 +60,8 @@ impl ShellState {
                 && (self.desktop.is_minimized(id) || !needs_unfocused_frames(view, capture_demand))
                 && !self.held_presentation_contains(id)
                 && self.workspace_preview_target(id).is_none()
-                && !self.view_is_drawn_when(id, true, visible)
-                && !self.view_is_drawn_when(id, false, visible);
+                && !self.view_is_drawn_when(id, true, &drawn, visible)
+                && !self.view_is_drawn_when(id, false, &drawn, visible);
             self.views[index].set_xdg_suspended(suspended);
         }
     }
