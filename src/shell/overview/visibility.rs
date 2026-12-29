@@ -22,6 +22,7 @@ pub(super) fn drag_surface_fragments(
         .filter_map(|(name, output, _)| {
             let clip = Rectangle::new(output.location.into(), output.size.into());
             let mut fragment = surface.clone();
+            fragment.clip = None;
             fragment.visibility = Some(visible.intersection(clip)?);
             fragment.output_name = (*name).to_owned();
             fragment.exclusive_output = true;
@@ -54,6 +55,8 @@ impl ShellState {
         let mut extra: Vec<SceneSurface> = Vec::new();
         for surface in scene.iter_mut() {
             let bounds = spill::surface_bounds(surface);
+            // `bounds` already holds the clip, which is in workspace coordinates
+            surface.clip = None;
             let pieces = if strength > 0.0 && surface.opacity > 0.0 && !surface.exclusive_output {
                 bounds.map_or_else(Vec::new, |bounds| spill::pieces(tile, bounds, &outputs))
             } else {
