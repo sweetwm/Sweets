@@ -198,6 +198,9 @@ pub(crate) struct State {
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     monitor_identities: Vec<crate::desktop::MonitorOutputIdentity>,
     retired_output_globals: Vec<GlobalId>,
+    surfaces: Vec<Weak<WlSurface>>,
+    /// every surface with an unsignalled commit timer or a current FIFO barrier. It may also hold
+    /// surfaces that stopped waiting, until the next timing cleanup drops them
     timing_surfaces: Vec<Weak<WlSurface>>,
     frame_diagnostics: crate::frame::FrameDiagnostics,
     render_unfocused: output_frame::RenderUnfocusedPacing,

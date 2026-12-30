@@ -6,7 +6,9 @@ use smithay::{
     reexports::wayland_server::{Client, Resource, protocol::wl_surface::WlSurface},
     utils::{Monotonic, Time},
     wayland::{
-        commit_timing::{CommitTimerBarrierState, CommitTimerBarrierStateUserData},
+        commit_timing::{
+            CommitTimerBarrierState, CommitTimerBarrierStateUserData, CommitTimerStateUserData,
+        },
         compositor::{SurfaceData, with_states},
         fifo::FifoBarrierCachedState,
     },
@@ -22,13 +24,42 @@ struct SignalResult {
 }
 
 impl State {
-    pub(in crate::protocol) fn track_timing_surface(&mut self, surface: &WlSurface) {
-        self.timing_surfaces.push(surface.downgrade());
+    pub(in crate::protocol) fn track_surface(&mut self, surface: &WlSurface) {
+        self.surfaces.push(surface.downgrade());
     }
 
-    pub(in crate::protocol) fn forget_timing_surface(&mut self, surface: &WlSurface) {
-        self.timing_surfaces
-            .retain(|known| known.upgrade().is_ok_and(|candidate| candidate != *surface));
+    pub(in crate::protocol) fn forget_surface(&mut self, surface: &WlSurface) {
+        for tracked in [&mut self.surfaces, &mut self.timing_surfaces] {
+            tracked.retain(|known| known.upgrade().is_ok_and(|candidate| candidate != *surface));
+        }
+    }
+
+    /// Runs before Smithay's own hook turns the timestamp into a barrier, which happens in the
+    /// same commit even when that commit is then held back
+    pub(in crate::protocol) fn track_commit_timer(&mut self, surface: &WlSurface) {
+        let timed = with_states(surface, |states| {
+            states
+                .data_map
+                .get::<CommitTimerStateUserData>()
+                .is_some_and(|state| state.borrow().timestamp.is_some())
+        });
+        if timed {
+            self.track_timing_surface(surface);
+        }
+    }
+
+    /// Runs once a commit applies. A held commit's FIFO barrier becomes current only then
+    pub(in crate::protocol) fn track_fifo_barrier(&mut self, surface: &WlSurface) {
+        if with_states(surface, has_fifo_barrier) {
+            self.track_timing_surface(surface);
+        }
+    }
+
+    fn track_timing_surface(&mut self, surface: &WlSurface) {
+        let surface = surface.downgrade();
+        if !self.timing_surfaces.contains(&surface) {
+            self.timing_surfaces.push(surface);
+        }
     }
 
     /// `every_output` is a round whose scene, built after this release, draws every output now
@@ -100,10 +131,14 @@ impl State {
     }
 
     pub(crate) fn release_unpresented_timing(&mut self, now: Duration) {
-        let mut visible = self.live_timing_surfaces();
         // Surfaces without barriers have nothing to release. Commits apply only after the
         // client notifications below, so signalling cannot add work to this subset mid-pass.
-        visible.retain(has_pending_timing);
+        self.timing_surfaces.retain(|surface| {
+            surface
+                .upgrade()
+                .is_ok_and(|live| has_pending_timing(&live))
+        });
+        let mut visible = self.live_timing_surfaces();
         if visible.is_empty() {
             return;
         }
@@ -144,12 +179,7 @@ impl State {
         self.live_timing_surfaces().into_iter().any(|surface| {
             with_states(&surface, |states| {
                 self.timing_surface_matches_output(&surface, states, output, &output_name)
-                    && states
-                        .cached_state
-                        .get::<FifoBarrierCachedState>()
-                        .current()
-                        .barrier
-                        .is_some()
+                    && has_fifo_barrier(states)
             })
         })
     }
@@ -282,17 +312,18 @@ fn commit_timing_wake(deadline: Duration, lead: Option<Duration>, attempted: boo
 
 fn has_pending_timing(surface: &WlSurface) -> bool {
     with_states(surface, |states| {
-        states
-            .data_map
-            .get::<CommitTimerBarrierStateUserData>()
-            .is_some_and(|state| lock_commit_timers(state).next_deadline().is_some())
-            || states
-                .cached_state
-                .get::<FifoBarrierCachedState>()
-                .current()
-                .barrier
-                .is_some()
+        next_commit_deadline(states).is_some() || has_fifo_barrier(states)
     })
+}
+
+fn has_fifo_barrier(states: &SurfaceData) -> bool {
+    states.cached_state.has::<FifoBarrierCachedState>()
+        && states
+            .cached_state
+            .get::<FifoBarrierCachedState>()
+            .current()
+            .barrier
+            .is_some()
 }
 
 fn unpresented(
