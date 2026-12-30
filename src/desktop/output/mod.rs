@@ -100,6 +100,14 @@ impl DesktopState {
             .map(|output| output.bounds)
     }
 
+    /// true means `select_output_at` would change nothing
+    pub(crate) fn keeps_output_at(&self, point: (f64, f64)) -> bool {
+        self.outputs
+            .iter()
+            .find(|output| contains(output.bounds, point))
+            .is_none_or(|output| self.selected_output == Some(output.id))
+    }
+
     pub(crate) fn select_output_at(&mut self, point: (f64, f64)) -> bool {
         let Some(output) = self
             .outputs
@@ -605,6 +613,12 @@ mod tests {
         let right = desktop.create_view(true).unwrap_or(ViewId(0));
         assert!(desktop.map_view(right));
 
+        assert!(desktop.keeps_output_at((900.0, 100.0)), "already selected");
+        assert!(
+            desktop.keeps_output_at((-5.0, 100.0)),
+            "outside every output"
+        );
+        assert!(!desktop.keeps_output_at((100.0, 100.0)));
         assert!(desktop.select_output_at((100.0, 100.0)));
         let geometry = [left, right]
             .into_iter()

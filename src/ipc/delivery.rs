@@ -110,6 +110,10 @@ impl IpcServer {
         self.replay.begin(self.events.sequence());
     }
 
+    pub(crate) fn settled_observation(&self) -> Option<&ObservedState> {
+        self.events.settled_observation()
+    }
+
     pub(crate) fn note_observation_failure(&mut self) -> ObservationFailureTransition {
         self.events.note_observation_failure()
     }

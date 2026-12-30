@@ -88,6 +88,17 @@ impl DesktopState {
         }
     }
 
+    /// false means `expire_scratchpad_launches` would change nothing
+    pub(crate) fn scratchpad_launches_need_expiry(&self, now: Instant) -> bool {
+        self.scratchpads.iter().any(|entry| {
+            entry.reveal.is_some()
+                || match &entry.pending {
+                    Some(pending) => now >= pending.deadline,
+                    None => entry.definition.is_none() && entry.root.is_none(),
+                }
+        })
+    }
+
     pub(crate) fn expire_scratchpad_launches(&mut self, now: Instant) {
         self.cancel_stale_scratchpad_reveals();
         for entry in &mut self.scratchpads {

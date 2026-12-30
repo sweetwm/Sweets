@@ -8,8 +8,18 @@ use sweets_ipc::{
 
 use crate::layout::LayoutRect;
 
+/// where the parts of an observation that are costly to rebuild came from.
+/// An equal value proves those parts unchanged
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct ObservedRevisions {
+    pub(crate) desktop: u64,
+    pub(crate) outputs: u32,
+    pub(crate) inputs: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ObservedState {
+    pub(crate) revisions: ObservedRevisions,
     pub(crate) focus: Option<WindowId>,
     pub(crate) windows: Vec<ObservedWindow>,
     pub(crate) metadata: Vec<ObservedWindowMetadata>,
@@ -88,6 +98,14 @@ impl EventTracker {
         self.sequence
     }
 
+    /// the last observation, unless a failure since then still has to be
+    /// reported as recovered
+    pub(super) fn settled_observation(&self) -> Option<&ObservedState> {
+        self.previous
+            .as_ref()
+            .filter(|_| self.failed_observations.is_none())
+    }
+
     pub(super) fn break_observation(&mut self) {
         self.previous = None;
         self.failed_observations = None;
@@ -122,8 +140,10 @@ impl EventTracker {
     }
 
     pub(super) fn observe(&mut self, current: ObservedState) -> Vec<Event> {
-        let Some(previous) = self.previous.replace(current.clone()) else {
-            return if current.shutdown_requested {
+        let Some(previous) = self.previous.take() else {
+            let shutdown_requested = current.shutdown_requested;
+            self.previous = Some(current);
+            return if shutdown_requested {
                 self.shutdown_event().into_iter().collect()
             } else {
                 Vec::new()
@@ -202,6 +222,7 @@ impl EventTracker {
             self.shutdown_sent = true;
             kinds.push(EventKind::Shutdown);
         }
+        self.previous = Some(current);
         kinds.into_iter().map(|kind| self.next(kind)).collect()
     }
 
@@ -595,7 +616,13 @@ mod tests {
         );
         assert_eq!(tracker.finish_observation_recovery(), None);
 
+        tracker.seed(observed());
+        assert!(tracker.settled_observation().is_some());
         tracker.note_observation_failure();
+        assert!(
+            tracker.settled_observation().is_none(),
+            "an unreported recovery must take the full path"
+        );
         tracker.seed(observed());
         assert_eq!(tracker.finish_observation_recovery(), None);
 
@@ -695,6 +722,7 @@ mod tests {
 
     fn observed() -> ObservedState {
         ObservedState {
+            revisions: Default::default(),
             scratchpads: Vec::new(),
             captures: Vec::new(),
             focus: Some(WindowId(1)),

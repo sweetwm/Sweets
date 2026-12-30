@@ -317,6 +317,26 @@ impl DesktopState {
         }
     }
 
+    /// true means `repair_focus` would change nothing. A shown special
+    /// workspace always takes the full repair, which also settles its family
+    pub(crate) fn focus_is_settled(&self) -> bool {
+        let Some(workspace) = self.selected_workspace_id() else {
+            return true;
+        };
+        if self.visible_special.is_some() {
+            return false;
+        }
+        let focused = self
+            .workspace(workspace)
+            .and_then(|workspace| workspace.focused);
+        let settled = match (self.cover_for_workspace(workspace), focused) {
+            (Some(cover), focused) => focused == Some(cover),
+            (None, Some(focused)) => self.is_focusable(focused),
+            (None, None) => self.most_recent_focusable(workspace, None).is_none(),
+        };
+        settled && !focused.is_some_and(|id| self.is_urgent(id))
+    }
+
     pub(crate) fn repair_focus(&mut self) {
         if let Some(workspace) = self.selected_workspace_id() {
             self.repair_workspace_focus(workspace);
@@ -534,6 +554,49 @@ fn target_for_view(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn focus_is_settled_only_when_repair_has_nothing_to_do() {
+        let mut desktop = DesktopState::default();
+        assert!(desktop.focus_is_settled(), "no output");
+        desktop.sync_outputs(vec![crate::desktop::OutputDescriptor::test(
+            "test",
+            LayoutRect::new((0, 0), (800, 600)),
+        )]);
+        assert!(desktop.focus_is_settled(), "empty workspace");
+        let first = desktop.create_view(false).unwrap_or(ViewId(0));
+        let second = desktop.create_view(false).unwrap_or(ViewId(0));
+        assert!(desktop.map_view(first));
+        assert!(desktop.map_view(second));
+        assert!(desktop.focus_is_settled());
+
+        type Unsettle = fn(&mut DesktopState, ViewId, ViewId);
+        let cases: [(&str, Unsettle); 4] = [
+            ("lost focus", |desktop, _, _| {
+                let workspace = desktop.selected_workspace_id().expect("workspace");
+                desktop.workspace_mut(workspace).expect("record").focused = None;
+            }),
+            ("focus cannot take input", |desktop, _, focused| {
+                let view = desktop.views.iter_mut().find(|view| view.id == focused);
+                view.expect("view").minimized = true;
+            }),
+            ("focused view is urgent", |desktop, _, focused| {
+                let view = desktop.views.iter_mut().find(|view| view.id == focused);
+                view.expect("view").urgent = Some(crate::desktop::UrgencyMark(1));
+            }),
+            ("cover is not focused", |desktop, other, _| {
+                let view = desktop.views.iter_mut().find(|view| view.id == other);
+                view.expect("view").presentation = crate::desktop::ViewPresentation::Fullscreen;
+            }),
+        ];
+        for (name, unsettle) in cases {
+            let mut desktop = desktop.clone();
+            unsettle(&mut desktop, first, second);
+            assert!(!desktop.focus_is_settled(), "{name}");
+            desktop.repair_focus();
+            assert!(desktop.focus_is_settled(), "{name} after repair");
+        }
+    }
 
     #[test]
     fn newest_map_becomes_master_and_survivor_reclaims_output() {

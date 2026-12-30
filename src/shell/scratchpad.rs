@@ -122,7 +122,9 @@ impl ShellState {
     }
 
     pub(crate) fn expire_scratchpad_launches(&mut self, now: Instant) {
-        self.desktop.expire_scratchpad_launches(now);
+        if self.desktop.scratchpad_launches_need_expiry(now) {
+            self.desktop.expire_scratchpad_launches(now);
+        }
     }
 
     pub(crate) fn hide_scratchpads_on_outputs(&mut self, names: &[String]) {

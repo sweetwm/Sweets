@@ -9,7 +9,7 @@ mod server;
 
 pub(crate) use connection::{ConnectionRead, IpcConnection};
 pub(crate) use events::{
-    ObservationFailureTransition, ObservedState, ObservedStatus, ObservedWindow,
+    ObservationFailureTransition, ObservedRevisions, ObservedState, ObservedStatus, ObservedWindow,
     ObservedWindowMetadata,
 };
 pub(crate) use server::IpcServer;

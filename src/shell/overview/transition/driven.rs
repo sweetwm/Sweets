@@ -82,7 +82,8 @@ impl ShellState {
         }
         self.capture_resize_presentation();
         if !commit {
-            self.desktop.set_overview_open(!self.overview_open());
+            let open = !self.overview_open();
+            self.desktop.set_overview_open(open);
         }
         self.queue_overview_transition(self.overview_open());
         self.stage_resize_transaction();

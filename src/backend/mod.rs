@@ -186,6 +186,13 @@ impl Backend {
         }
     }
 
+    pub(crate) fn input_revision(&self) -> u64 {
+        match self {
+            Self::Native(backend) => backend.input_revision(),
+            Self::Nested(_) | Self::Headless(_) => 0,
+        }
+    }
+
     pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
         match self {
             Self::Nested(_) => Vec::new(),

@@ -25,6 +25,7 @@ mod session;
 mod shell;
 mod switcher;
 mod system_info;
+mod tracked;
 mod worker;
 
 fn main() -> ExitCode {
