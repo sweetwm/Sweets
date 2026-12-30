@@ -155,7 +155,21 @@ impl State {
             })
             .clients,
         );
+        if clients.is_empty() {
+            return;
+        }
         self.notify_timing_clients(deduplicate_clients(clients));
+        self.request_timing_recheck();
+    }
+
+    /// Called after commits apply behind the turn's cleanup. No frame releases the FIFO barrier of
+    /// a surface that is not shown, so without another turn the rest of its queue would wait for
+    /// an unrelated wakeup
+    pub(in crate::protocol) fn request_timing_recheck(&mut self) {
+        self.timing_recheck |= self
+            .live_timing_surfaces()
+            .iter()
+            .any(|surface| with_states(surface, has_fifo_barrier));
     }
 
     pub(crate) fn release_all_timing(&mut self) {
