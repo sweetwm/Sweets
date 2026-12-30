@@ -94,7 +94,7 @@ impl State {
     pub(crate) fn disconnect_surface_clients(&self) -> usize {
         let mut clients = Vec::<Client>::new();
         for client in self
-            .timing_surfaces
+            .surfaces
             .iter()
             .filter_map(|surface| surface.upgrade().ok().and_then(|surface| surface.client()))
         {

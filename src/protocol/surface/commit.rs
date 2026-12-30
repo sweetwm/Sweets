@@ -34,9 +34,10 @@ impl CompositorHandler for State {
     }
 
     fn new_surface(&mut self, surface: &WlSurface) {
-        self.track_timing_surface(surface);
+        self.track_surface(surface);
         add_pre_commit_hook::<Self, _>(surface, |state, _display, surface| {
             state.frame_diagnostics.prepare_commit(surface);
+            state.track_commit_timer(surface);
             state.prepare_explicit_sync_commit(surface);
             // registered here, alongside the real acquire point, so the
             // transaction observes the same ordering a GPU client produces.
@@ -66,6 +67,7 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        self.track_fifo_barrier(surface);
         let pointer = self.input.pointer_location;
         let fullscreen_under_pointer = self.shell.presented_fullscreen_at(pointer);
         on_commit_buffer_handler::<Self>(surface);
@@ -188,7 +190,7 @@ impl CompositorHandler for State {
         let close_pointer = self.close_focus_pointer(surface);
         let repair_pointer = self.surface_owns_pointer_target(surface);
         self.cancel_explicit_sync_surface(surface);
-        self.forget_timing_surface(surface);
+        self.forget_surface(surface);
         let was_visible =
             self.surface_is_visible(surface) || self.switcher_preview_contains_surface(surface);
         self.xdg_foreign_surface_destroyed(surface);
