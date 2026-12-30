@@ -90,6 +90,11 @@ impl NativeBackend {
             .map(NativeInputDevice::ipc_snapshot)
     }
 
+    /// moves whenever `input_snapshots` may have changed
+    pub(crate) fn input_revision(&self) -> u64 {
+        self.input_devices.revision()
+    }
+
     pub(crate) fn input_snapshots(&self) -> Vec<sweets_ipc::InputSnapshot> {
         let mut snapshots = self
             .input_devices
@@ -215,6 +220,14 @@ impl NativeBackend {
     /// re-added device reveals, such as a lid opened while suspended
     pub(crate) fn finish_switch_initialization(&mut self) -> Vec<sweets_config::SwitchTrigger> {
         let mut triggers = Vec::new();
+        // every turn asks, so an idle answer must not move the input revision
+        if !self
+            .input_devices
+            .values()
+            .any(NativeInputDevice::switches_are_initializing)
+        {
+            return triggers;
+        }
         for device in self.input_devices.values_mut() {
             for (kind, state) in device.finish_switch_initialization() {
                 info!(

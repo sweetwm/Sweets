@@ -106,7 +106,9 @@ fn pending_toggle_failure_expiry_and_context_changes_never_reuse_old_authority()
         .request_scratchpad(&name, Action::Show, now, Duration::from_secs(1))
         .launch
         .expect("launch");
+    assert!(desktop.scratchpad_launches_need_expiry(now + Duration::from_secs(2)));
     desktop.expire_scratchpad_launches(now + Duration::from_secs(2));
+    assert!(!desktop.scratchpad_launches_need_expiry(now + Duration::from_secs(2)));
     let next = desktop
         .request_scratchpad(&name, Action::Show, now, Duration::from_secs(10))
         .launch

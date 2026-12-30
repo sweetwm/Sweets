@@ -37,7 +37,7 @@ use smithay::{
 };
 use tracing::{debug, info, warn};
 
-use crate::rendering::animation_shader;
+use crate::{rendering::animation_shader, tracked::Tracked};
 
 use self::{
     connector::ConnectorProbe,
@@ -63,7 +63,7 @@ pub(crate) enum NativeDrmChange {
 
 pub(crate) struct NativeBackend {
     devices: HashMap<u64, NativeDrmDevice>,
-    input_devices: HashMap<String, input_device::NativeInputDevice>,
+    input_devices: Tracked<HashMap<String, input_device::NativeInputDevice>>,
     /// devices whose scroll factor is not 1.0, matched by libinput identity
     /// so the axis path neither allocates nor formats a device id
     scaled_devices: Vec<(
@@ -154,7 +154,7 @@ impl NativeBackend {
         };
         let mut backend = Self {
             devices: HashMap::new(),
-            input_devices: HashMap::new(),
+            input_devices: Tracked::new(HashMap::new()),
             scaled_devices: Vec::new(),
             retained_switches: HashMap::new(),
             known_drm_nodes,

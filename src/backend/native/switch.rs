@@ -69,6 +69,10 @@ impl SwitchStateTracker {
         }
     }
 
+    pub(super) fn is_initializing(&self) -> bool {
+        self.initializing
+    }
+
     pub(super) fn states(&self) -> SwitchStates {
         self.states
     }
@@ -144,7 +148,9 @@ mod tests {
             states.update(SwitchKind::Lid, SwitchState::On),
             SwitchUpdate::Initial
         );
+        assert!(states.is_initializing());
         states.finish_initialization();
+        assert!(!states.is_initializing());
         assert_eq!(
             states.update(SwitchKind::Lid, SwitchState::On),
             SwitchUpdate::Duplicate

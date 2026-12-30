@@ -79,6 +79,10 @@ impl NativeInputDevice {
         }
     }
 
+    pub(super) fn switches_are_initializing(&self) -> bool {
+        self.switch_states.is_initializing()
+    }
+
     pub(super) fn finish_switch_initialization(
         &mut self,
     ) -> Vec<(sweets_ipc::SwitchKind, sweets_ipc::SwitchState)> {

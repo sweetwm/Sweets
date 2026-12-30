@@ -139,6 +139,14 @@ impl State {
         self.shell.workspace_snapshot(number, output_name)
     }
 
+    pub(crate) fn ipc_desktop_revision(&self) -> u64 {
+        self.shell.desktop_revision()
+    }
+
+    pub(crate) fn ipc_view_details(&self) -> impl Iterator<Item = crate::shell::ViewDetails> {
+        self.shell.view_details()
+    }
+
     pub(crate) fn ipc_view_snapshots(&self) -> Vec<crate::shell::ToplevelSnapshot> {
         self.shell.toplevel_snapshots()
     }

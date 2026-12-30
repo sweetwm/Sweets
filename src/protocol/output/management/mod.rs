@@ -163,6 +163,11 @@ impl State {
         self.output_management.replace_snapshot(snapshot);
     }
 
+    /// moves whenever `output_management_snapshot` changes
+    pub(crate) fn output_management_serial(&self) -> u32 {
+        self.output_management.serial
+    }
+
     pub(crate) fn output_management_snapshot(&self) -> &[OutputHeadSnapshot] {
         &self.output_management.snapshot
     }

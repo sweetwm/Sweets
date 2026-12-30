@@ -461,13 +461,17 @@ pub(super) fn bounded(value: &str) -> String {
     clipped(value, sweets_ipc::MAX_STRING_BYTES)
 }
 
-/// the longest prefix of value within limit bytes that ends on a character
 fn clipped(value: &str, limit: usize) -> String {
+    clip(value, limit).to_owned()
+}
+
+/// the longest prefix of value within limit bytes that ends on a character
+fn clip(value: &str, limit: usize) -> &str {
     let mut end = value.len().min(limit);
     while !value.is_char_boundary(end) {
         end = end.saturating_sub(1);
     }
-    value[..end].to_owned()
+    &value[..end]
 }
 
 #[cfg(test)]

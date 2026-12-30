@@ -1,9 +1,10 @@
 use tracing::{info, warn};
 
 use crate::ipc::{
-    ObservationFailureTransition, ObservedState, ObservedWindow, ObservedWindowMetadata,
+    ObservationFailureTransition, ObservedRevisions, ObservedState, ObservedWindow,
+    ObservedWindowMetadata,
 };
-use crate::shell::ToplevelSnapshot;
+use crate::shell::{ToplevelSnapshot, ViewDetails};
 
 use super::{State, bounded_count};
 
@@ -12,6 +13,10 @@ impl State {
         self.ipc.watch_queued_replies(handle);
         self.update_input_activity(handle);
         if !self.ipc.has_subscribers() {
+            return;
+        }
+        if self.ipc_observation_is_current() {
+            self.ipc.refresh_interests(handle);
             return;
         }
         let observed = match self.try_ipc_observed_state() {
@@ -29,11 +34,72 @@ impl State {
         handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<u64, sweets_ipc::IpcError> {
         self.update_input_activity(handle);
-        if self.ipc.has_subscribers() {
+        if self.ipc.has_subscribers() && !self.ipc_observation_is_current() {
             let observed = self.try_ipc_observed_state()?;
             self.publish_observed_ipc_state(observed, handle);
         }
         Ok(self.ipc.sequence())
+    }
+
+    fn ipc_observed_revisions(&self) -> ObservedRevisions {
+        ObservedRevisions {
+            desktop: self.ipc_desktop_revision(),
+            outputs: self.output_management_serial(),
+            inputs: self.backend.input_revision(),
+        }
+    }
+
+    /// whether building the state again would only repeat the last one. Runs on
+    /// every turn while anyone listens, so it reads what the revisions do not
+    /// cover in place. Naming every field makes a new one choose its check here
+    fn ipc_observation_is_current(&mut self) -> bool {
+        // reading XKB state needs the whole compositor, so it comes first
+        let current_keyboard = self.ipc_keyboard();
+        let Some(ObservedState {
+            revisions,
+            focus: _,
+            windows,
+            metadata,
+            scratchpads: _,
+            captures,
+            layers,
+            workspaces: _,
+            outputs: _,
+            inputs: _,
+            keyboard,
+            status,
+            config,
+            locked,
+            shutdown_requested,
+        }) = self.ipc.settled_observation()
+        else {
+            return false;
+        };
+        *revisions == self.ipc_observed_revisions()
+            && *shutdown_requested == self.shutdown_requested
+            && *locked == self.is_session_locked()
+            && *config == self.active_config.ipc_reload_event()
+            && current_keyboard.is_ok_and(|current| current == *keyboard)
+            && *status == self.ipc_runtime_status()
+            && self
+                .ipc_captures()
+                .is_ok_and(|current| current == *captures)
+            && self.ipc_layers().is_ok_and(|current| current == *layers)
+            && self.ipc_windows_are_current(windows, metadata)
+    }
+
+    fn ipc_windows_are_current(
+        &self,
+        windows: &[ObservedWindow],
+        metadata: &[ObservedWindowMetadata],
+    ) -> bool {
+        let mut observed = windows.iter().zip(metadata);
+        self.ipc_view_details().all(|view| {
+            observed.next().is_some_and(|(window, metadata)| {
+                window_details_match(window, &view, self.ipc_toplevel_identifier(view.id))
+                    && metadata_matches(metadata, &view)
+            })
+        }) && observed.next().is_none()
     }
 
     fn try_ipc_observed_state(&mut self) -> Result<ObservedState, sweets_ipc::IpcError> {
@@ -115,6 +181,7 @@ impl State {
             .map(observed_window_metadata)
             .collect();
         Ok(ObservedState {
+            revisions: self.ipc_observed_revisions(),
             scratchpads: self.ipc_scratchpads()?,
             captures: self.ipc_captures()?,
             focus,
@@ -131,6 +198,62 @@ impl State {
             shutdown_requested: self.shutdown_requested,
         })
     }
+}
+
+/// fields matched with `_` come from the tracked desktop
+fn window_details_match(
+    window: &ObservedWindow,
+    view: &ViewDetails,
+    current_identifier: Option<&str>,
+) -> bool {
+    let ObservedWindow {
+        id,
+        toplevel_identifier,
+        windowed_fullscreen,
+        unresponsive,
+        keep_awake,
+        parent: _,
+        workspace: _,
+        output: _,
+        focus_recency: _,
+        floating: _,
+        scrolling: _,
+        group: _,
+        pinned: _,
+        maximized: _,
+        minimized: _,
+        fullscreen: _,
+        urgent: _,
+        target: _,
+    } = window;
+    id.0 == view.id.number()
+        && toplevel_identifier.as_deref() == current_identifier
+        && *windowed_fullscreen == view.windowed_fullscreen
+        && *unresponsive == view.unresponsive
+        && *keep_awake == view.keep_awake
+}
+
+fn metadata_matches(metadata: &ObservedWindowMetadata, view: &ViewDetails) -> bool {
+    let ObservedWindowMetadata {
+        id,
+        title,
+        app_id,
+        class,
+        instance,
+        icon,
+    } = metadata;
+    let same = |published: &Option<String>, current: &Option<String>| {
+        published.as_deref()
+            == current
+                .as_deref()
+                .map(|value| super::clip(value, sweets_ipc::MAX_STRING_BYTES))
+    };
+    id.0 == view.id.number()
+        && same(title, &view.title)
+        && same(app_id, &view.app_id)
+        && same(class, &view.class)
+        && same(instance, &view.instance)
+        && *icon == view.icon.as_ref().map(crate::shell::ViewIcon::revision)
 }
 
 fn observed_window(

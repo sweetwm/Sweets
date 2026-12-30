@@ -16,6 +16,7 @@ use crate::{
         ViewId, WorkspaceId,
     },
     layout::LayoutRect,
+    tracked::Tracked,
 };
 
 pub(crate) mod appearance;
@@ -163,8 +164,21 @@ pub(crate) struct ToplevelSnapshot {
     pub(crate) target: Option<LayoutRect>,
 }
 
+/// one mapped window's state kept outside the desktop
+pub(crate) struct ViewDetails {
+    pub(crate) id: ViewId,
+    pub(crate) title: Option<String>,
+    pub(crate) app_id: Option<String>,
+    pub(crate) class: Option<String>,
+    pub(crate) instance: Option<String>,
+    pub(crate) icon: Option<ViewIcon>,
+    pub(crate) windowed_fullscreen: bool,
+    pub(crate) unresponsive: bool,
+    pub(crate) keep_awake: bool,
+}
+
 pub(crate) struct ShellState {
-    desktop: DesktopState,
+    desktop: Tracked<DesktopState>,
     views: Vec<View>,
     popups: Vec<Popup>,
     delivered_focus: Option<WlSurface>,
@@ -336,7 +350,7 @@ impl ShellState {
         desktop.replace_special_config(config.special());
         desktop.set_workspace_rules(config.workspace_rules());
         Self {
-            desktop,
+            desktop: Tracked::new(desktop),
             views: Vec::new(),
             popups: Vec::new(),
             delivered_focus: None,
@@ -850,6 +864,33 @@ impl ShellState {
         }
         self.stage_resize_transaction();
         true
+    }
+
+    /// moves whenever the desktop may have changed
+    pub(crate) fn desktop_revision(&self) -> u64 {
+        self.desktop.revision()
+    }
+
+    /// the parts of `toplevel_snapshots` the desktop revision does not cover,
+    /// for the same windows in the same order
+    pub(crate) fn view_details(&self) -> impl Iterator<Item = ViewDetails> {
+        self.views
+            .iter()
+            .filter(|view| self.desktop.is_mapped(view.id()))
+            .map(|view| {
+                let metadata = view.metadata();
+                ViewDetails {
+                    id: view.id(),
+                    title: metadata.title,
+                    app_id: metadata.app_id,
+                    class: metadata.class,
+                    instance: metadata.instance,
+                    icon: metadata.icon,
+                    windowed_fullscreen: view.windowed_fullscreen(),
+                    unresponsive: view.unresponsive,
+                    keep_awake: view.keep_awake,
+                }
+            })
     }
 
     pub(crate) fn toplevel_snapshots(&self) -> Vec<ToplevelSnapshot> {
@@ -1379,7 +1420,8 @@ impl ShellState {
         &mut self,
         location: (f64, f64),
     ) -> (Option<KeyboardFocusChange>, bool) {
-        let output_changed = self.desktop.select_output_at(location);
+        let output_changed =
+            !self.desktop.keeps_output_at(location) && self.desktop.select_output_at(location);
         if output_changed {
             self.sync_toplevel_configures();
         }
@@ -2234,10 +2276,12 @@ impl ShellState {
     }
 
     pub(crate) fn repair_keyboard_focus(&mut self) -> Option<KeyboardFocusChange> {
-        let previous = self.desktop.focused();
-        self.desktop.repair_focus();
-        if previous != self.desktop.focused() {
-            self.sync_toplevel_configures();
+        if !self.desktop.focus_is_settled() {
+            let previous = self.desktop.focused();
+            self.desktop.repair_focus();
+            if previous != self.desktop.focused() {
+                self.sync_toplevel_configures();
+            }
         }
         self.deliver_keyboard_focus()
     }
