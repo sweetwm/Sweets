@@ -366,6 +366,7 @@ impl State {
             retired_output_globals: Vec::new(),
             surfaces: Vec::new(),
             timing_surfaces: Vec::new(),
+            timing_recheck: false,
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),
             render_unfocused: output_frame::RenderUnfocusedPacing::new(
                 config.general().render_unfocused_fps(),
@@ -784,6 +785,7 @@ impl State {
         for client in clients {
             super::client::compositor_state_for_client(&client).blocker_cleared(self, &display);
         }
+        self.request_timing_recheck();
     }
 
     pub(crate) fn release_resize_transaction_blockers(&mut self) {

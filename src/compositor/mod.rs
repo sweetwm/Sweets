@@ -94,14 +94,19 @@ impl Runtime {
 
         let event_loop_result = (|| {
             loop {
-                let state = self.state.as_ref().expect("runtime state is present");
+                let state = self.state.as_mut().expect("runtime state is present");
                 if state.shutdown_requested || state.fatal_error.is_some() {
                     break;
                 }
+                let timeout =
+                    std::mem::take(&mut state.timing_recheck).then_some(std::time::Duration::ZERO);
                 self.event_loop
                     .as_mut()
                     .expect("runtime event loop is present")
-                    .dispatch(None, self.state.as_mut().expect("runtime state is present"))
+                    .dispatch(
+                        timeout,
+                        self.state.as_mut().expect("runtime state is present"),
+                    )
                     .context("dispatching the event loop")?;
                 let loop_handle = self
                     .event_loop

@@ -202,6 +202,8 @@ pub(crate) struct State {
     /// every surface with an unsignalled commit timer or a current FIFO barrier. It may also hold
     /// surfaces that stopped waiting, until the next timing cleanup drops them
     timing_surfaces: Vec<Weak<WlSurface>>,
+    /// run the next turn without sleeping, so its timing cleanup sees the commits just applied
+    pub(crate) timing_recheck: bool,
     frame_diagnostics: crate::frame::FrameDiagnostics,
     render_unfocused: output_frame::RenderUnfocusedPacing,
     pub(crate) deferred_commits: Option<surface::deferred_commit::DeferredCommits>,
