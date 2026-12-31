@@ -9,7 +9,9 @@ use smithay::{
         pointer::PointerHandle,
     },
     reexports::wayland_server::{
-        Client, DisplayHandle, Weak, backend::GlobalId, protocol::wl_surface::WlSurface,
+        Client, DisplayHandle, Weak,
+        backend::GlobalId,
+        protocol::{wl_output::WlOutput, wl_surface::WlSurface},
     },
     wayland::{
         alpha_modifier::AlphaModifierState,
@@ -74,6 +76,7 @@ mod output;
 mod quit;
 mod remembered_geometry;
 mod responsiveness;
+pub(crate) use output::lifecycle::OUTPUT_GLOBAL_GRACE;
 pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
 mod overlay_fades;
 mod scene;
@@ -197,7 +200,11 @@ pub(crate) struct State {
     cursor_theme: CursorThemeState,
     outputs: Vec<output_lifecycle::RegisteredOutput>,
     monitor_identities: Vec<crate::desktop::MonitorOutputIdentity>,
+    /// globals of removed outputs whose removal is not scheduled yet
     retired_output_globals: Vec<GlobalId>,
+    /// every bound `wl_output` with its output, which must outlive it: Smithay panics when a client
+    /// asks for the `xdg_output` of one whose output is gone
+    bound_outputs: Vec<(smithay::output::Output, Weak<WlOutput>)>,
     surfaces: Vec<Weak<WlSurface>>,
     /// every surface with an unsignalled commit timer or a current FIFO barrier. It may also hold
     /// surfaces that stopped waiting, until the next timing cleanup drops them

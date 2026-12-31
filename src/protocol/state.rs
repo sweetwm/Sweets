@@ -372,6 +372,7 @@ impl State {
             outputs: Vec::new(),
             monitor_identities: Vec::new(),
             retired_output_globals: Vec::new(),
+            bound_outputs: Vec::new(),
             surfaces: Vec::new(),
             timing_surfaces: Vec::new(),
             timing_recheck: false,

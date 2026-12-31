@@ -1059,6 +1059,18 @@ impl State {
                 .map_err(calloop::Error::from)
                 .context("registering session-lock surface deadline")?;
         }
+        for global in self.take_retired_output_globals() {
+            loop_handle
+                .insert_source(
+                    Timer::from_duration(crate::protocol::OUTPUT_GLOBAL_GRACE),
+                    move |_, _, state| {
+                        state.remove_output_global(global.clone());
+                        TimeoutAction::Drop
+                    },
+                )
+                .map_err(calloop::Error::from)
+                .context("registering a removed output's cleanup")?;
+        }
         for (client, generation) in self.take_ping_deadlines() {
             loop_handle
                 .insert_source(
