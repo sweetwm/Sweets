@@ -879,7 +879,7 @@ impl State {
         } else {
             for output in &mut self.outputs {
                 let bounds = Rectangle::new(output.output.current_location(), output.size);
-                output.cursor_moved |= cursor_crosses(bounds, previous, location);
+                output.needs_redraw |= cursor_crosses(bounds, previous, location);
             }
         }
         trace!(

@@ -523,19 +523,21 @@ impl State {
         // change to its caller - resuming a motion an action's capture froze
         // and did not use - so it is asked here rather than at every action.
         let shell = self.shell.take_presentation_redraw();
-        let requested = std::mem::take(&mut self.redraw_requested) || shell;
+        // one round for every output builds the scene once
+        let marked = !self.outputs.is_empty() && self.outputs.iter().all(|o| o.needs_redraw);
+        let requested = std::mem::take(&mut self.redraw_requested) || shell || marked;
         if requested {
             for output in &mut self.outputs {
-                output.cursor_moved = false;
+                output.needs_redraw = false;
             }
         }
         requested
     }
 
-    /// takes one output that only a moving cursor asked to draw again
-    pub(crate) fn take_cursor_redraw(&mut self) -> Option<smithay::output::Output> {
-        let output = self.outputs.iter_mut().find(|output| output.cursor_moved)?;
-        output.cursor_moved = false;
+    /// takes one output that has to be drawn again without the others
+    pub(crate) fn take_output_redraw(&mut self) -> Option<smithay::output::Output> {
+        let output = self.outputs.iter_mut().find(|output| output.needs_redraw)?;
+        output.needs_redraw = false;
         Some(output.output.clone())
     }
 

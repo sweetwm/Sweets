@@ -16,7 +16,7 @@ use smithay::{
     },
 };
 
-use crate::shell::{SurfaceTransition, has_pending_buffer_removal};
+use crate::shell::{SceneSurface, SurfaceTransition, has_pending_buffer_removal};
 
 use super::super::{State, client::compositor_state_for_client};
 
@@ -77,8 +77,10 @@ impl CompositorHandler for State {
         let lock_commit = self.handle_session_lock_commit(surface);
         let cursor_changed = self.handle_cursor_surface_commit(surface);
         let dnd_icon_changed = self.handle_dnd_icon_commit(surface);
-        let was_visible =
-            self.surface_is_visible(surface) || self.switcher_preview_contains_surface(surface);
+        let window = self.settled_window_surfaces(surface);
+        let was_visible = !window.is_empty()
+            || self.surface_is_visible(surface)
+            || self.switcher_preview_contains_surface(surface);
         self.popup_manager.commit(surface);
         let input_method_mapping_changed = self.handle_input_method_popup_commit(surface);
         let layer_commit = self.layers.handle_commit(surface);
@@ -174,7 +176,9 @@ impl CompositorHandler for State {
             || was_visible
             || self.surface_is_visible(surface)
             || self.switcher_preview_contains_surface(surface);
-        self.redraw_requested |= redraw;
+        if redraw && (membership_changed || !self.redraw_window_in_place(surface, &window)) {
+            self.redraw_requested = true;
+        }
         let callback_requests = with_states(surface, |states| {
             states
                 .cached_state
@@ -220,6 +224,21 @@ impl CompositorHandler for State {
             self.repair_pointer();
         }
         self.redraw_requested |= was_visible || input_method_popup_removed;
+    }
+}
+
+impl State {
+    /// Asks to redraw only the outputs of a window that a commit left where it was, and returns
+    /// whether that is enough. A window that moved or resized takes its shadow along, which can
+    /// reach other outputs, and a surface that is no window has no such list
+    fn redraw_window_in_place(&mut self, surface: &WlSurface, before: &[SceneSurface]) -> bool {
+        if before.is_empty() {
+            return false;
+        }
+        let after = self.settled_window_surfaces(surface);
+        after.len() == before.len()
+            && after.iter().zip(before).all(|(a, b)| a.same_place(b))
+            && self.request_window_redraw(&after)
     }
 }
 

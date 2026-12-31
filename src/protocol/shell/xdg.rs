@@ -307,12 +307,13 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        let was_visible = self.surface_is_visible(surface.wl_surface());
+        // the scene already misses a destroyed popup, so it cannot tell whether one was visible
+        let was_mapped = self.shell.popup_is_mapped(surface.wl_surface());
         self.layers.remove_popup(surface.wl_surface());
         if let Some(surface) = self.shell.remove_popup(&surface) {
             self.leave_surface_tree_outputs(&surface);
             self.repair_pointer();
-            self.redraw_requested |= was_visible;
+            self.redraw_requested |= was_mapped;
         }
     }
 }

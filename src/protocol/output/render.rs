@@ -206,10 +206,11 @@ mod tests {
 
     use smithay::reexports::wayland_server::Display;
 
-    use super::{FinishedScene, State};
+    use super::{FinishedScene, SceneSurface, State};
+    use crate::shell::{SceneViewImage, SurfaceDamagePolicy};
 
-    #[test]
-    fn a_kept_scene_is_built_again_after_a_commit() {
+    /// a client with one surface, object 4, and a way to send its requests
+    fn surface_client() -> (State, impl FnMut(&mut State, &[u32]) -> Vec<u8>) {
         let mut display = Display::<State>::new().expect("test Wayland display");
         let config = sweets_config::Config::default();
         let (_worker, loader, _results) =
@@ -224,7 +225,7 @@ mod tests {
             .handle()
             .insert_client(socket, Arc::new(data))
             .expect("test client");
-        let mut request = |state: &mut State, words: &[u32]| {
+        let mut request = move |state: &mut State, words: &[u32]| {
             let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
             peer.write_all(&bytes).expect("request written");
             display.dispatch_clients(state).expect("client requests");
@@ -246,7 +247,12 @@ mod tests {
         request(&mut state, &bind);
         // wl_compositor.create_surface
         request(&mut state, &[3, 12 << 16, 4]);
+        (state, request)
+    }
 
+    #[test]
+    fn a_kept_scene_is_built_again_after_a_commit() {
+        let (mut state, mut request) = surface_client();
         // room for 99 surfaces marks the scene that was kept
         let mut kept = Some(FinishedScene {
             applied_commits: state.applied_commits,
@@ -260,12 +266,55 @@ mod tests {
         assert_ne!(kept.as_ref().expect("rebuilt").surfaces.capacity(), 99);
     }
 
+    #[test]
+    fn a_window_redraws_only_the_outputs_that_show_it() {
+        let (mut state, _request) = surface_client();
+        let outputs = [0, 100, 200].map(|x| {
+            let output = output(&format!("DP-{x}"), 60_000);
+            output.change_current_state(None, None, None, Some((x, 0).into()));
+            (output, (100, 100).into())
+        });
+        state.sync_outputs(&state.display_handle.clone(), outputs.to_vec());
+        let surface = state.surfaces[0].upgrade().expect("test surface");
+        let mut redrawn = |x, width| {
+            state.take_redraw_requested();
+            let window = SceneSurface {
+                surface: surface.clone(),
+                location: (x, 0).into(),
+                clip: None,
+                visibility: Some(Rectangle::new((x, 0).into(), (width, 50).into())),
+                output_name: "DP-0".to_owned(),
+                image: SceneViewImage::Unrelated,
+                damage_policy: SurfaceDamagePolicy::Tracked,
+                rounding: None,
+                border_ring: None,
+                opacity: 1.0,
+                snapshot_opacity: None,
+                protocol_blur: None,
+                optimized_blur_source: false,
+                exclusive_output: false,
+                special: false,
+            };
+            let shown = state.request_window_redraw(&[window]);
+            let every_output = state.take_redraw_requested();
+            let one_by_one = std::iter::from_fn(|| state.take_output_redraw())
+                .map(|output| output.current_location().x)
+                .collect::<Vec<_>>();
+            (shown, every_output, one_by_one)
+        };
+        assert_eq!(redrawn(110, 50), (true, false, vec![100]));
+        assert_eq!(redrawn(90, 20), (true, false, vec![0, 100]));
+        assert_eq!(redrawn(90, 200), (true, true, vec![]));
+        assert_eq!(redrawn(300, 50), (false, false, vec![]));
+    }
+
     use smithay::{
         backend::renderer::element::{
             Id, PrimaryScanoutOutput, RenderElementPresentationState, RenderElementState,
             RenderElementStates,
         },
         output::{Mode, Output, PhysicalProperties, Subpixel},
+        utils::Rectangle,
     };
 
     use super::update_primary;
