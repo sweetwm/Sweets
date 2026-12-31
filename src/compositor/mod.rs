@@ -913,7 +913,7 @@ impl State {
             let only_output = if every_output {
                 None
             } else {
-                let Some(output) = self.take_cursor_redraw() else {
+                let Some(output) = self.take_output_redraw() else {
                     return Ok(());
                 };
                 Some(output)

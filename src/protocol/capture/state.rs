@@ -186,7 +186,7 @@ impl State {
     ) -> Option<CaptureScene> {
         let Some(view_id) = target.view_id() else {
             let may_reuse_display = !self.redraw_requested
-                && !self.outputs.iter().any(|output| output.cursor_moved)
+                && !self.outputs.iter().any(|output| output.needs_redraw)
                 && !self.output_scene_is_blocked(&target.output_name, purpose);
             return Some(CaptureScene {
                 elements: self.scene_elements(purpose),

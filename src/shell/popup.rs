@@ -206,7 +206,7 @@ impl ShellState {
         true
     }
 
-    pub(super) fn popup_is_mapped(&self, surface: &WlSurface) -> bool {
+    pub(crate) fn popup_is_mapped(&self, surface: &WlSurface) -> bool {
         self.popups
             .iter()
             .any(|popup| popup.mapped && popup.surface.wl_surface() == surface)

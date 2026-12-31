@@ -2,7 +2,7 @@ use std::cell::OnceCell;
 
 use smithay::{
     reexports::wayland_server::protocol::wl_surface::WlSurface,
-    utils::{Logical, Point, SERIAL_COUNTER},
+    utils::{Logical, Point, Rectangle, SERIAL_COUNTER},
     wayland::shell::wlr_layer::Layer,
 };
 use tracing::debug;
@@ -443,7 +443,7 @@ impl State {
             && self.outputs.iter().any(|output| {
                 output.size.w > 0
                     && output.size.h > 0
-                    && smithay::utils::Rectangle::new(output.output.current_location(), output.size)
+                    && Rectangle::new(output.output.current_location(), output.size)
                         .to_f64()
                         .contains(point)
                     && self.output_is_powered(&output.output.name())
@@ -458,6 +458,39 @@ impl State {
     /// whether the composited scene contains `surface` anywhere in a tree
     pub(in crate::protocol) fn surface_is_visible(&self, surface: &WlSurface) -> bool {
         self.surface_visibility(|surface| self.shell.scene_contains_surface(surface))(surface)
+    }
+
+    /// the window `surface` draws in, when a commit that leaves it in place changes nothing else.
+    /// Empty when the commit has to redraw every output
+    pub(in crate::protocol) fn settled_window_surfaces(
+        &self,
+        surface: &WlSurface,
+    ) -> Vec<SceneSurface> {
+        if self.is_session_locked()
+            || self.overview_presented()
+            || self.shell.presentation_transaction_is_active()
+            || self.switcher_preview_contains_surface(surface)
+        {
+            return Vec::new();
+        }
+        self.shell.shown_window_surfaces(surface)
+    }
+
+    /// asks for a redraw of the outputs that show `window`, and returns whether there is one
+    pub(in crate::protocol) fn request_window_redraw(&mut self, window: &[SceneSurface]) -> bool {
+        let mut shown = false;
+        for output in &mut self.outputs {
+            let name = output.output.name();
+            let geometry = Rectangle::new(output.output.current_location(), output.size);
+            if window
+                .iter()
+                .any(|surface| surface.visible_on_output(&name, geometry))
+            {
+                output.needs_redraw = true;
+                shown = true;
+            }
+        }
+        shown
     }
 
     pub(in crate::protocol) fn retain_visible_surfaces(&self, surfaces: &mut Vec<WlSurface>) {

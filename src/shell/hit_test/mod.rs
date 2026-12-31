@@ -195,6 +195,16 @@ impl SceneSurface {
         })
     }
 
+    /// whether both are the same surface drawn at the same place
+    pub(crate) fn same_place(&self, other: &Self) -> bool {
+        self.surface == other.surface
+            && self.location == other.location
+            && self.clip == other.clip
+            && self.visibility == other.visibility
+            && self.output_name == other.output_name
+            && self.exclusive_output == other.exclusive_output
+    }
+
     pub(crate) fn has_protocol_blur(&self) -> bool {
         self.protocol_blur.is_some() && crate::protocol::surface_tree_has_blur(&self.surface)
     }
@@ -709,6 +719,12 @@ impl ShellState {
 
     /// whether `scene_surfaces` shows `surface` or the window it is part of
     pub(crate) fn scene_contains_surface(&self, surface: &WlSurface) -> bool {
+        !self.shown_window_surfaces(surface).is_empty()
+    }
+
+    /// the part of `scene_surfaces` that belongs to the window of `surface`, with its popups.
+    /// Empty when the scene does not show `surface`
+    pub(crate) fn shown_window_surfaces(&self, surface: &WlSurface) -> Vec<SceneSurface> {
         let root = root_surface(surface);
         let shown = |scene: &[SceneSurface]| {
             scene
@@ -723,7 +739,7 @@ impl ShellState {
             let mut scene = self.unmanaged_x11_scene_surfaces();
             self.project_unmanaged_surfaces(self.presented_overview().as_ref(), &mut scene);
             if shown(&scene) {
-                return true;
+                return scene;
             }
         }
         // the scene takes popups from this tree, so it decides the owner too
@@ -739,10 +755,13 @@ impl ShellState {
             })
             .map(|view| view.id())
         else {
-            return false;
+            return Vec::new();
         };
-        self.visual_presentation_order().contains(&id)
-            && shown(&self.view_scene_surfaces(self.presented_overview().as_ref(), id))
+        if !self.visual_presentation_order().contains(&id) {
+            return Vec::new();
+        }
+        let scene = self.view_scene_surfaces(self.presented_overview().as_ref(), id);
+        if shown(&scene) { scene } else { Vec::new() }
     }
 
     fn outgoing_elements_for_capture(

@@ -67,9 +67,10 @@ impl State {
         }
     }
 
-    /// `every_output` is a round whose scene, built after this release, draws every output now
-    /// or at its next refresh. The redraw a released commit asks for is then already met, and
-    /// keeping it would flip a redundant frame into the next refresh that commit could use
+    /// The scene of this round is built after this release and draws `output` now or at its next
+    /// refresh, and with `every_output` all the others too. The redraw a released commit asks for
+    /// there is then already met, and keeping it would flip a redundant frame into the next
+    /// refresh that commit could use
     pub(crate) fn prepare_output_timing(
         &mut self,
         output: &Output,
@@ -77,6 +78,11 @@ impl State {
         every_output: bool,
     ) {
         let requested = self.redraw_requested;
+        let marked = self
+            .outputs
+            .iter()
+            .map(|output| output.needs_redraw)
+            .collect::<Vec<_>>();
         let output_name = output.name();
         let result = self.signal_commit_timers(
             |surface, states| {
@@ -88,6 +94,11 @@ impl State {
         self.notify_timing_clients(result.clients);
         if every_output {
             self.redraw_requested = requested;
+        }
+        for (registered, marked) in self.outputs.iter_mut().zip(marked) {
+            if every_output || registered.output == *output {
+                registered.needs_redraw = marked;
+            }
         }
     }
 
@@ -113,6 +124,7 @@ impl State {
 
     pub(crate) fn handle_commit_timing_wakeup(&mut self, now: Duration) {
         // the render this wake requests is each lead-reached deadline's one early attempt
+        let mut due = vec![false; self.outputs.len()];
         for surface in self.live_timing_surfaces() {
             with_states(&surface, |states| {
                 let Some(deadline) = next_commit_deadline(states) else {
@@ -126,13 +138,23 @@ impl State {
                     if let Some(early) = states.data_map.get::<EarlyRender>() {
                         early.0.set(Some(deadline));
                     }
+                    for (due, registered) in due.iter_mut().zip(&self.outputs) {
+                        *due |= self.timing_surface_matches_output(
+                            &surface,
+                            states,
+                            &registered.output,
+                            &registered.output.name(),
+                        );
+                    }
                 }
             });
+        }
+        for (registered, due) in self.outputs.iter_mut().zip(due) {
+            registered.needs_redraw |= due;
         }
         let result = self.signal_commit_timers(|_, _| true, Time::<Monotonic>::from(now));
         self.notify_timing_clients(result.clients);
         self.release_unpresented_timing(now);
-        self.redraw_requested = true;
     }
 
     pub(crate) fn release_unpresented_timing(&mut self, now: Duration) {
