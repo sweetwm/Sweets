@@ -13,6 +13,7 @@ use smithay::{
 };
 
 use super::super::State;
+use crate::shell::SceneSurface;
 
 const FRAME_CALLBACK_OVERDUE: Duration = Duration::from_millis(995);
 
@@ -49,7 +50,12 @@ struct SurfaceFrameCycle {
 }
 
 impl State {
-    pub(crate) fn send_frame_callbacks(&mut self, output: &Output, time: Duration) {
+    pub(crate) fn send_frame_callbacks(
+        &mut self,
+        output: &Output,
+        scene: &[SceneSurface],
+        time: Duration,
+    ) {
         let Some((output_geometry, cycle)) = self
             .outputs
             .iter()
@@ -69,9 +75,8 @@ impl State {
         let output_name = output.name();
         let transaction_surfaces = self.shell.resize_transaction_pacing_surfaces(&output_name);
         let mut sent = 0_u64;
-        for surface in self
-            .scene_surfaces()
-            .into_iter()
+        for surface in scene
+            .iter()
             .filter(|surface| surface.visible_on_output(&output_name, output_geometry))
         {
             let callbacks = send_paced_surface_tree(
@@ -124,7 +129,11 @@ impl State {
         }
     }
 
-    pub(super) fn output_has_pending_callbacks(&self, output: &Output) -> bool {
+    pub(super) fn output_has_pending_callbacks(
+        &self,
+        output: &Output,
+        scene: &[SceneSurface],
+    ) -> bool {
         let Some(registered) = self
             .outputs
             .iter()
@@ -135,8 +144,8 @@ impl State {
         let output_geometry =
             smithay::utils::Rectangle::new(registered.output.current_location(), registered.size);
         let output_name = output.name();
-        self.scene_surfaces()
-            .into_iter()
+        scene
+            .iter()
             .filter(|surface| surface.visible_on_output(&output_name, output_geometry))
             .any(|surface| surface_tree_has_callbacks(&surface.surface))
             || (output_geometry

@@ -4,7 +4,10 @@ use smithay::output::Output;
 use sweets_ipc::{FrameClockSnapshot as IpcFrameClockSnapshot, OutputId, PrimaryPlane};
 
 use super::State;
-use crate::frame::{FrameClock, FrameCycleKind, PlaneAssignment};
+use crate::{
+    frame::{FrameClock, FrameCycleKind, PlaneAssignment},
+    shell::SceneSurface,
+};
 
 mod callbacks;
 mod deadline;
@@ -372,7 +375,12 @@ impl State {
         }
     }
 
-    pub(crate) fn output_frame_no_damage(&mut self, output: &Output, now: Duration) {
+    pub(crate) fn output_frame_no_damage(
+        &mut self,
+        output: &Output,
+        scene: &[SceneSurface],
+        now: Duration,
+    ) {
         if let Some(registered) = self
             .outputs
             .iter_mut()
@@ -380,7 +388,7 @@ impl State {
         {
             registered.frame.cancel_render_timer(&output.name());
         }
-        if !self.output_has_pending_callbacks(output)
+        if !self.output_has_pending_callbacks(output, scene)
             && !self.has_fifo_barrier_for_output(output)
             && !self.drag_scroll_paces_output(&output.name())
             && !self.overlay_fade_paces_output(&output.name())
@@ -544,7 +552,7 @@ impl State {
         self.signal_output_fifo(&output);
         self.frame_diagnostics
             .record_cycle(FrameCycleKind::Estimated);
-        self.send_frame_callbacks(&output, callback_time);
+        self.send_frame_callbacks(&output, &self.scene_surfaces(), callback_time);
     }
 
     pub(crate) fn handle_frame_timer_failure(
@@ -569,7 +577,7 @@ impl State {
         self.signal_output_fifo(&output);
         self.frame_diagnostics
             .record_cycle(FrameCycleKind::Estimated);
-        self.send_frame_callbacks(&output, callback_time);
+        self.send_frame_callbacks(&output, &self.scene_surfaces(), callback_time);
     }
 }
 

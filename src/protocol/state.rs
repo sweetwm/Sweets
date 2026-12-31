@@ -374,6 +374,7 @@ impl State {
             retired_output_globals: Vec::new(),
             bound_outputs: Vec::new(),
             surfaces: Vec::new(),
+            applied_commits: 0,
             timing_surfaces: Vec::new(),
             timing_recheck: false,
             frame_diagnostics: crate::frame::FrameDiagnostics::new(),

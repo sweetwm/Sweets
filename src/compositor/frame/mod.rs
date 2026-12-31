@@ -9,7 +9,7 @@ use smithay::{
     wayland::dmabuf::DmabufFeedback,
 };
 
-use crate::rendering::AnimationSnapshotStats;
+use crate::{protocol::FinishedScene, rendering::AnimationSnapshotStats};
 
 use super::State;
 
@@ -114,9 +114,12 @@ impl State {
         }
         let mut fallbacks =
             u64::from(failures.resize) + u64::from(failures.opening) + u64::from(failures.closing);
+        let mut scene = None;
         for frame in frames.iter() {
-            self.accept_output_samples(frame.output, &failures);
-            self.finish_output_frame(frame, now, callback_time);
+            if self.accept_output_samples(frame.output, &failures) {
+                scene = None;
+            }
+            self.finish_output_frame(frame, now, callback_time, &mut scene);
             self.record_animation_profile(
                 &frame.output.name(),
                 frame.outcome.submitted(),
@@ -155,26 +158,20 @@ impl State {
         }
     }
 
-    fn accept_output_samples(&mut self, output: &Output, failures: &FrameFailures) {
+    /// returns whether this may have changed the scene
+    fn accept_output_samples(&mut self, output: &Output, failures: &FrameFailures) -> bool {
         let name = output.name();
-        if self.overlay_fade_paces_output(&name) {
+        // a finished overview can also leave without a sample
+        let overview = self.overview_presented();
+        let mut accepted = self.accept_window_move_frame(&name);
+        accepted |= !failures.opening && self.accept_window_open_frame(&name);
+        accepted |= !failures.closing && self.accept_window_close_frame(&name);
+        accepted |= self.accept_workspace_transition_frame(&name);
+        accepted |= self.accept_layer_frame(&name);
+        if accepted || self.overlay_fade_paces_output(&name) {
             self.request_redraw();
         }
-        if self.accept_window_move_frame(&name) {
-            self.request_redraw();
-        }
-        if !failures.opening && self.accept_window_open_frame(&name) {
-            self.request_redraw();
-        }
-        if !failures.closing && self.accept_window_close_frame(&name) {
-            self.request_redraw();
-        }
-        if self.accept_workspace_transition_frame(&name) {
-            self.request_redraw();
-        }
-        if self.accept_layer_frame(&name) {
-            self.request_redraw();
-        }
+        accepted || overview
     }
 
     fn finish_output_frame(
@@ -182,10 +179,12 @@ impl State {
         frame: &OutputFrame<'_>,
         now: Duration,
         callback_time: Duration,
+        scene: &mut Option<FinishedScene>,
     ) {
         let output = frame.output;
         if frame.secure_presented {
             self.session_lock_output_presented(output);
+            *scene = None;
         }
         match &frame.state {
             Some(RenderState::Native {
@@ -193,10 +192,17 @@ impl State {
                 render_feedback,
                 scanout_feedback,
             }) => {
-                self.apply_output_render_state(output, states, render_feedback, scanout_feedback);
+                let scene = self.finished_scene(scene);
+                self.apply_output_render_state(
+                    output,
+                    scene,
+                    states,
+                    render_feedback,
+                    scanout_feedback,
+                );
             }
             Some(RenderState::Composited(states)) => {
-                self.update_output_primary_state(output, states);
+                self.update_output_primary_state(output, self.finished_scene(scene), states);
             }
             None => {}
         }
@@ -208,9 +214,11 @@ impl State {
                 self.output_frame_presented(output, at, sequence, None, false);
             }
             // callback visibility must observe any commits applied above
-            self.send_frame_callbacks(output, callback_time);
+            let scene = self.finished_scene(scene);
+            self.send_frame_callbacks(output, scene, callback_time);
         } else {
-            self.output_frame_no_damage(output, now);
+            let scene = self.finished_scene(scene);
+            self.output_frame_no_damage(output, scene, now);
         }
     }
 }

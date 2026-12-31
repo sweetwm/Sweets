@@ -76,7 +76,7 @@ mod output;
 mod quit;
 mod remembered_geometry;
 mod responsiveness;
-pub(crate) use output::lifecycle::OUTPUT_GLOBAL_GRACE;
+pub(crate) use output::{lifecycle::OUTPUT_GLOBAL_GRACE, render::FinishedScene};
 pub(crate) use responsiveness::{ForceCloseOutcome, PING_TIMEOUT, TERMINATE_GRACE};
 mod overlay_fades;
 mod scene;
@@ -206,6 +206,8 @@ pub(crate) struct State {
     /// asks for the `xdg_output` of one whose output is gone
     bound_outputs: Vec<(smithay::output::Output, Weak<WlOutput>)>,
     surfaces: Vec<Weak<WlSurface>>,
+    /// counts commits, so that a kept scene can tell whether one was applied since
+    applied_commits: u64,
     /// every surface with an unsignalled commit timer or a current FIFO barrier. It may also hold
     /// surfaces that stopped waiting, until the next timing cleanup drops them
     timing_surfaces: Vec<Weak<WlSurface>>,

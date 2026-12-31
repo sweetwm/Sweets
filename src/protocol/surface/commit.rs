@@ -67,6 +67,7 @@ impl CompositorHandler for State {
     }
 
     fn commit(&mut self, surface: &WlSurface) {
+        self.applied_commits += 1;
         self.track_fifo_barrier(surface);
         let pointer = self.input.pointer_location;
         let fullscreen_under_pointer = self.shell.presented_fullscreen_at(pointer);
