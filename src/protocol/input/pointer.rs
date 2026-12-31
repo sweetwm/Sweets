@@ -829,6 +829,7 @@ impl State {
             && !self.pointer().is_grabbed();
         let previous = self.input.pointer_location;
         self.input.pointer_location = location;
+        let mut selected_output_changed = false;
         if matches!(relocation, PointerRelocation::Input(_)) {
             self.advance_overview_press();
         }
@@ -841,6 +842,7 @@ impl State {
                 self.input.pending_pointer_focus = None;
                 self.sync_workspace_protocol();
             }
+            selected_output_changed = output_changed;
         }
         let focus = self.update_pointer_focus_inner(time, true);
         if !self.window_grab_ended
@@ -867,7 +869,19 @@ impl State {
             PointerRelocation::Input(crate::input::InputOrigin::Physical)
         ));
         self.refresh_dnd_overview();
-        self.redraw_requested = true;
+        if selected_output_changed
+            || self.dnd.active
+            || self.window_grab_active()
+            || self.overview_owns_input()
+        {
+            // these draw more than the cursor from the pointer's position
+            self.redraw_requested = true;
+        } else {
+            for output in &mut self.outputs {
+                let bounds = Rectangle::new(output.output.current_location(), output.size);
+                output.cursor_moved |= cursor_crosses(bounds, previous, location);
+            }
+        }
         trace!(
             old_x = previous.x,
             old_y = previous.y,
@@ -1218,6 +1232,16 @@ fn output_containing_pointer(
         .next()
 }
 
+/// whether a cursor move changes this output, including the one it leaves
+fn cursor_crosses(
+    bounds: Rectangle<i32, Logical>,
+    from: Point<f64, Logical>,
+    to: Point<f64, Logical>,
+) -> bool {
+    let bounds = bounds.to_f64();
+    bounds.contains(from) || bounds.contains(to)
+}
+
 fn root_surface(surface: &WlSurface) -> WlSurface {
     let mut root = surface.clone();
     while let Some(parent) = get_parent(&root) {
@@ -1230,7 +1254,18 @@ fn root_surface(surface: &WlSurface) -> WlSurface {
 mod pointer_snapshot_tests {
     use smithay::utils::{Logical, Point, Rectangle};
 
-    use super::output_containing_pointer;
+    use super::{cursor_crosses, output_containing_pointer};
+
+    #[test]
+    fn crossing_a_seam_redraws_both_outputs_and_no_third() {
+        let output = |x| Rectangle::<i32, Logical>::new((x, 0).into(), (100, 100).into());
+        let touched = |from: (f64, f64), to: (f64, f64)| {
+            [0, 100, 200].map(|x| cursor_crosses(output(x), from.into(), to.into()))
+        };
+        assert_eq!(touched((99.999, 40.0), (100.0, 40.0)), [true, true, false]);
+        assert_eq!(touched((200.0, 40.0), (50.0, 40.0)), [true, false, true]);
+        assert_eq!(touched((10.0, 10.0), (99.999, 10.0)), [true, false, false]);
+    }
 
     #[test]
     fn output_lookup_uses_half_open_bounds_and_allows_no_output() {

@@ -15,6 +15,8 @@ pub(in crate::protocol) struct RegisteredOutput {
     global: GlobalId,
     pub(in crate::protocol) size: Size<i32, Logical>,
     pub(in crate::protocol) frame: super::frame::OutputFrameState,
+    /// the cursor moved on, onto or off this output and no redraw has covered it
+    pub(in crate::protocol) cursor_moved: bool,
 }
 
 impl State {
@@ -106,6 +108,7 @@ impl State {
                         output,
                         global,
                         size,
+                        cursor_moved: false,
                     }
                 }
             };

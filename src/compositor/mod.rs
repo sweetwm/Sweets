@@ -897,38 +897,53 @@ impl State {
         true
     }
 
-    /// presents one pending redraw request through the active backend.
+    /// presents the pending redraw requests through the active backend
     fn service_redraw(
         &mut self,
         loop_handle: &calloop::LoopHandle<'static, State>,
     ) -> Result<(), RuntimeError> {
-        if self.presentation_swap_is_incomplete() {
-            // the desktop is mid-swap: some participants of the released round own their target
-            // buffer while others are still queued behind an acquire point, and the presentation
-            // still holds the source geometry.
-            return Ok(());
-        }
-        if !self.take_redraw_requested() {
-            return Ok(());
-        }
-        match self.backend {
-            Backend::Native(ref backend)
-                if self.native_recovery.waiting_for_output()
-                    && backend.rendering_active()
-                    && backend.has_outputs() =>
-            {
-                self.render_native_resume_outputs(loop_handle);
+        loop {
+            if self.presentation_swap_is_incomplete() {
+                // the desktop is mid-swap: some participants of the released round own their target
+                // buffer while others are still queued behind an acquire point, and the presentation
+                // still holds the source geometry.
+                return Ok(());
             }
-            Backend::Native(_) => {
-                let _ = self.render_native_outputs_with_queue_recovery(None, loop_handle)?;
+            let every_output = self.take_redraw_requested();
+            let only_output = if every_output {
+                None
+            } else {
+                let Some(output) = self.take_cursor_redraw() else {
+                    return Ok(());
+                };
+                Some(output)
+            };
+            match self.backend {
+                Backend::Native(ref backend)
+                    if self.native_recovery.waiting_for_output()
+                        && backend.rendering_active()
+                        && backend.has_outputs() =>
+                {
+                    self.render_native_resume_outputs(loop_handle);
+                }
+                Backend::Native(_) => {
+                    let _ = self.render_native_outputs_with_queue_recovery(
+                        only_output.as_ref(),
+                        loop_handle,
+                    )?;
+                }
+                // the headless backend has no display to schedule against, so its
+                // frames are produced synchronously here. That is also what makes
+                // an automated run deterministic.
+                Backend::Headless(_) => self.render_headless_outputs(only_output.as_ref())?,
+                Backend::Nested(_) => self.backend.request_redraw(),
             }
-            // the headless backend has no display to schedule against, so its
-            // frames are produced synchronously here. That is also what makes
-            // an automated run deterministic.
-            Backend::Headless(_) => self.render_headless_outputs()?,
-            Backend::Nested(_) => self.backend.request_redraw(),
+            // a round for one output can uncover work for the others, and nothing
+            // else would wake the loop to draw it
+            if every_output {
+                return Ok(());
+            }
         }
-        Ok(())
     }
 
     fn refresh_on_demand_adaptive_sync(&mut self) {
