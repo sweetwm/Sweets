@@ -1958,7 +1958,7 @@ dependencies = [
 
 [[package]]
 name = "sweets"
-version = "0.16.0-beta.7"
+version = "0.17.0-beta.8"
 dependencies = [
  "calloop",
  "glam",
@@ -1983,7 +1983,7 @@ dependencies = [
 
 [[package]]
 name = "sweets-config"
-version = "0.16.0-beta.7"
+version = "0.17.0-beta.8"
 dependencies = [
  "mlua",
  "rustix 1.1.6",
@@ -1994,7 +1994,7 @@ dependencies = [
 
 [[package]]
 name = "sweets-ipc"
-version = "0.16.0-beta.7"
+version = "0.17.0-beta.8"
 dependencies = [
  "serde",
  "serde_json",
@@ -2002,7 +2002,7 @@ dependencies = [
 
 [[package]]
 name = "sweets-session"
-version = "0.16.0-beta.7"
+version = "0.17.0-beta.8"
 dependencies = [
  "rustix 1.1.6",
 ]
