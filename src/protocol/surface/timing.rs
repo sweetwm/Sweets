@@ -17,6 +17,11 @@ use smithay::{
 use super::State;
 use crate::protocol::client::compositor_state_for_client;
 
+/// How far a predicted presentation may fall short of a commit timestamp that names the same
+/// refresh. The kernel reports whole microseconds and a display drifts from its nominal rate, so
+/// a client and the frame clock counting from different refreshes need not agree exactly
+const PREDICTION_TOLERANCE: Duration = Duration::from_micros(100);
+
 #[derive(Default)]
 struct SignalResult {
     clients: Vec<Client>,
@@ -77,7 +82,7 @@ impl State {
             |surface, states| {
                 self.timing_surface_matches_output(surface, states, output, &output_name)
             },
-            Time::<Monotonic>::from(target),
+            Time::<Monotonic>::from(release_limit(target)),
         );
         self.record_output_commit_timers(output, result.barriers);
         self.notify_timing_clients(result.clients);
@@ -314,6 +319,11 @@ fn next_commit_deadline(states: &SurfaceData) -> Option<Duration> {
     Some(deadline.into())
 }
 
+/// the latest commit timestamp a frame predicted to appear at `target` satisfies
+fn release_limit(target: Duration) -> Duration {
+    target.saturating_add(PREDICTION_TOLERANCE)
+}
+
 /// One refresh of the releasing output before the deadline, so that render's predicted target
 /// covers it. A deadline already inside the lead wakes at once, and after that one attempt the
 /// deadline itself is the fallback, so a timestamp the grid does not cover cannot spin the timer
@@ -375,7 +385,24 @@ fn deduplicate_clients(clients: Vec<Client>) -> Vec<Client> {
 mod tests {
     use std::time::Duration;
 
-    use super::commit_timing_wake;
+    use super::{commit_timing_wake, release_limit};
+    use crate::frame::FrameClock;
+
+    #[test]
+    fn a_prediction_from_a_later_refresh_still_releases_the_commit_it_can_show() {
+        let mut clock = FrameClock::new(143_998);
+        let refresh = clock.refresh_interval();
+        let client_saw = Duration::from_micros(346_041_054);
+        let wanted = client_saw + refresh * 2;
+        // the refresh in between, as an RX 580 reported it, moves the prediction 540 ns short
+        let cursor_frame = client_saw + Duration::from_micros(6_944);
+        clock.presented(cursor_frame, None);
+        let target = clock.next_presentation_time(cursor_frame + refresh / 10);
+        assert!(target < wanted);
+        assert!(release_limit(target) >= wanted);
+        // a time this refresh really misses waits for the next one
+        assert!(release_limit(target) < target + refresh / 10);
+    }
 
     #[test]
     fn a_deadline_inside_the_lead_renders_at_once_and_then_waits_for_the_deadline() {
