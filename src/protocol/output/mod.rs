@@ -6,4 +6,4 @@ pub(in crate::protocol) mod gamma;
 pub(in crate::protocol) mod lifecycle;
 pub(in crate::protocol) mod management;
 pub(in crate::protocol) mod power;
-mod render;
+pub(in crate::protocol) mod render;

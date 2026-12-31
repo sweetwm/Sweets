@@ -18,17 +18,24 @@ use smithay::{
 };
 
 use super::State;
+use crate::shell::SceneSurface;
+
+pub(crate) struct FinishedScene {
+    applied_commits: u64,
+    surfaces: Vec<SceneSurface>,
+}
 
 impl State {
     /// updates surface attribution and DMA-BUF feedback after native composition
     pub(crate) fn apply_output_render_state(
         &self,
         output: &Output,
+        scene: &[SceneSurface],
         states: &RenderElementStates,
         render_feedback: &DmabufFeedback,
         scanout_feedback: &DmabufFeedback,
     ) {
-        for surface in self.update_output_primary_state(output, states) {
+        for surface in self.update_output_primary_state(output, scene, states) {
             send_dmabuf_feedback_surface_tree(
                 &surface,
                 output,
@@ -44,9 +51,10 @@ impl State {
     pub(crate) fn update_output_primary_state(
         &self,
         output: &Output,
+        scene: &[SceneSurface],
         states: &RenderElementStates,
     ) -> Vec<WlSurface> {
-        let roots = self.rendered_surface_outputs();
+        let roots = self.rendered_surface_outputs(scene);
         let mut visible = Vec::new();
         for (root, candidates) in roots {
             if !candidates.contains(output) {
@@ -72,13 +80,33 @@ impl State {
         visible
     }
 
-    fn rendered_surface_outputs(&self) -> Vec<(WlSurface, Vec<Output>)> {
+    /// The scene for finishing the outputs of one round. `kept` holds it between them, and the
+    /// caller clears `kept` when it accepts a sample. An applied commit is noticed here
+    pub(crate) fn finished_scene<'a>(
+        &self,
+        kept: &'a mut Option<FinishedScene>,
+    ) -> &'a [SceneSurface] {
+        if kept
+            .as_ref()
+            .is_some_and(|scene| scene.applied_commits != self.applied_commits)
+        {
+            *kept = None;
+        }
+        &kept
+            .get_or_insert_with(|| FinishedScene {
+                applied_commits: self.applied_commits,
+                surfaces: self.scene_surfaces(),
+            })
+            .surfaces
+    }
+
+    fn rendered_surface_outputs(&self, scene: &[SceneSurface]) -> Vec<(WlSurface, Vec<Output>)> {
         #[expect(
             clippy::mutable_key_type,
             reason = "Id hashes immutable resource identity, not the alive flag"
         )]
         let mut roots = HashMap::<Id, (WlSurface, Vec<Output>)>::new();
-        for surface in self.scene_surfaces() {
+        for surface in scene {
             let (_, candidates) = roots
                 .entry(Id::from_wayland_resource(&surface.surface))
                 .or_insert_with(|| (surface.surface.clone(), Vec::new()));
@@ -128,7 +156,7 @@ impl State {
         }
         self.frame_diagnostics
             .begin_output_submission(&output.name());
-        for (root, candidates) in self.rendered_surface_outputs() {
+        for (root, candidates) in self.rendered_surface_outputs(&self.scene_surfaces()) {
             if candidates.contains(output) {
                 self.frame_diagnostics
                     .record_rendered_surface_tree(&output.name(), &root, states);
@@ -170,6 +198,68 @@ fn update_primary(
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        io::{Read, Write},
+        os::unix::net::UnixStream,
+        sync::Arc,
+    };
+
+    use smithay::reexports::wayland_server::Display;
+
+    use super::{FinishedScene, State};
+
+    #[test]
+    fn a_kept_scene_is_built_again_after_a_commit() {
+        let mut display = Display::<State>::new().expect("test Wayland display");
+        let config = sweets_config::Config::default();
+        let (_worker, loader, _results) =
+            crate::cursor::CursorWorker::start().expect("test cursor worker");
+        let cursor = crate::cursor::CursorThemeState::new(config.cursor(), loader);
+        let mut state =
+            State::new(&display.handle(), &config, cursor, None, false).expect("test state");
+        let (socket, mut peer) = UnixStream::pair().expect("test socket pair");
+        peer.set_nonblocking(true).expect("nonblocking peer");
+        let data = state.new_connection_data(&socket);
+        display
+            .handle()
+            .insert_client(socket, Arc::new(data))
+            .expect("test client");
+        let mut request = |state: &mut State, words: &[u32]| {
+            let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_ne_bytes()).collect();
+            peer.write_all(&bytes).expect("request written");
+            display.dispatch_clients(state).expect("client requests");
+            display.flush_clients().expect("client events");
+            let mut events = Vec::new();
+            let _ = peer.read_to_end(&mut events);
+            events
+        };
+        // wl_display.get_registry, whose events carry a name before each interface
+        let globals = request(&mut state, &[1, 12 << 16 | 1, 2]);
+        let interface = b"wl_compositor\0\0\0";
+        let at = (0..globals.len())
+            .find(|at| globals[*at..].starts_with(interface))
+            .expect("wl_compositor global");
+        let word = |bytes: &[u8]| u32::from_ne_bytes(bytes.try_into().expect("word"));
+        let mut bind = vec![2, 40 << 16, word(&globals[at - 8..at - 4]), 14];
+        bind.extend(interface.as_chunks::<4>().0.iter().map(|text| word(text)));
+        bind.extend([1, 3]);
+        request(&mut state, &bind);
+        // wl_compositor.create_surface
+        request(&mut state, &[3, 12 << 16, 4]);
+
+        // room for 99 surfaces marks the scene that was kept
+        let mut kept = Some(FinishedScene {
+            applied_commits: state.applied_commits,
+            surfaces: Vec::with_capacity(99),
+        });
+        state.finished_scene(&mut kept);
+        assert_eq!(kept.as_ref().expect("kept").surfaces.capacity(), 99);
+        // wl_surface.commit
+        request(&mut state, &[4, 8 << 16 | 6]);
+        state.finished_scene(&mut kept);
+        assert_ne!(kept.as_ref().expect("rebuilt").surfaces.capacity(), 99);
+    }
+
     use smithay::{
         backend::renderer::element::{
             Id, PrimaryScanoutOutput, RenderElementPresentationState, RenderElementState,
