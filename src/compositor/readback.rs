@@ -92,7 +92,8 @@ impl State {
                 "discarded stale capture readback"
             );
             self.capture_engine.finish_sync();
-            job.request.fail(true);
+            let target_changed = !self.capture_target_available(&job.request.target);
+            job.request.fail(target_changed);
         } else {
             let end = (job.offset + COPY_CHUNK_BYTES).min(job.length);
             let started = Instant::now();

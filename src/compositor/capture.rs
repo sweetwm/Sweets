@@ -235,6 +235,18 @@ impl State {
             {
                 target.include_cursor = false;
             }
+            // a window can change while its output draws nothing
+            let drawn = target
+                .view_id()
+                .is_none()
+                .then(|| self.drawn_frames(&target.output_name))
+                .flatten();
+            if let (CaptureMode::Damage(stream), Some(frame)) = (request.mode, drawn)
+                && self.capture_engine.has_seen(stream, &target, frame)
+            {
+                self.requeue_capture(request);
+                continue;
+            }
             let share_readback = request.mode == CaptureMode::Immediate
                 && target.view_id().is_none()
                 && request.buffer.dmabuf().is_none();
@@ -279,13 +291,22 @@ impl State {
                 CaptureMode::Damage(stream) => {
                     let runtime = &mut **self;
                     let tracker = runtime.capture_engine.tracker(stream, &target);
-                    runtime.backend.capture(
+                    let outcome = runtime.backend.capture(
                         &scene,
                         &capture_cursor,
                         &target,
                         &request.buffer,
-                        Some(tracker),
-                    )
+                        Some(&mut *tracker),
+                    );
+                    if matches!(
+                        outcome,
+                        Ok(Some(
+                            CaptureOutcome::NoDamage | CaptureOutcome::Captured { .. }
+                        ))
+                    ) {
+                        tracker.seen_frame = drawn;
+                    }
+                    outcome
                 }
             };
             debug!(
@@ -328,13 +349,13 @@ impl State {
     pub(super) fn fail_capture_copy(
         &mut self,
         request: crate::protocol::CaptureRequest,
-        stopped: bool,
+        target_changed: bool,
     ) {
         // Smithay records damage before the copy can fail.
         if let CaptureMode::Damage(stream) = request.mode {
             self.capture_engine.reset_stream_damage(stream);
         }
-        request.fail(stopped);
+        request.fail(target_changed);
     }
 
     fn complete_ready_capture_fences(
@@ -488,7 +509,8 @@ impl State {
                 self.fatal_error = Some(error);
             }
         } else {
-            request.fail(true);
+            let target_changed = !self.capture_target_available(&request.target);
+            request.fail(target_changed);
         }
         if let Err(error) = self.display_handle.clone().flush_clients() {
             warn!(%error, "failed to flush completed screen capture");

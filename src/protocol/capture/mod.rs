@@ -14,7 +14,8 @@ use smithay::{
 
 use super::State;
 use crate::capture::{
-    CaptureBuffer, CaptureDmaConfig, CaptureMode, CaptureTarget, capture_queue_fits,
+    CaptureBuffer, CaptureDmaConfig, CaptureMode, CaptureTarget, MAX_PENDING_CAPTURES,
+    capture_queue_fits,
 };
 use sweets_ipc::{CaptureSnapshot, CaptureTarget as ObservedTarget};
 
@@ -67,7 +68,6 @@ pub(in crate::protocol) struct CaptureProtocolState {
     pub(in crate::protocol) image_copy: ImageCopyCaptureState,
     pub(in crate::protocol) modern_sessions: Vec<Session>,
     pending: VecDeque<CaptureRequest>,
-    pending_bytes: u64,
     dma: HashMap<String, CaptureDmaConfig>,
     authorization: CaptureAuthorization,
     pub(in crate::protocol) wlr_frame_count: usize,
@@ -105,7 +105,6 @@ impl CaptureProtocolState {
             ),
             modern_sessions: Vec::new(),
             pending: VecDeque::new(),
-            pending_bytes: 0,
             dma: HashMap::new(),
             authorization: CaptureAuthorization::default(),
             wlr_frame_count: 0,
@@ -130,29 +129,48 @@ impl CaptureProtocolState {
         self.wlr_stream_references.release(stream);
     }
 
-    fn active_wlr_streams(&self) -> Vec<u64> {
-        self.wlr_stream_references.active()
+    fn active_streams(&self) -> Vec<u64> {
+        let mut streams = self.wlr_stream_references.active();
+        streams.extend(
+            self.modern_sessions
+                .iter()
+                .filter_map(|session| session.user_data().get::<CaptureSnapshot>())
+                .map(|capture| capture.id),
+        );
+        streams
     }
 
     fn queue(&mut self, request: CaptureRequest) -> Option<CaptureRequest> {
-        let bytes = request.target.byte_len();
-        let duplicate_damage = matches!(request.mode, CaptureMode::Damage(stream) if self
-            .pending
-            .iter()
-            .any(|pending| pending.mode == CaptureMode::Damage(stream)));
-        if !self.authorized()
-            || duplicate_damage
-            || !capture_queue_fits(self.pending.len(), self.pending_bytes, bytes)
-        {
+        // a stream can wait for hours, so it must not use up the screenshots' share
+        let fits = match request.mode {
+            CaptureMode::Damage(_) => {
+                let mut waiting = self
+                    .pending
+                    .iter()
+                    .filter(|pending| pending.mode != CaptureMode::Immediate);
+                waiting.clone().count() < MAX_PENDING_CAPTURES
+                    && waiting.all(|pending| pending.mode != request.mode)
+            }
+            CaptureMode::Immediate => {
+                let copies = self
+                    .pending
+                    .iter()
+                    .filter(|pending| pending.mode == CaptureMode::Immediate);
+                capture_queue_fits(
+                    copies.clone().count(),
+                    copies.map(|pending| pending.target.byte_len()).sum(),
+                    request.target.byte_len(),
+                )
+            }
+        };
+        if !self.authorized() || !fits {
             return Some(request);
         }
-        self.pending_bytes += bytes;
         self.pending.push_back(request);
         None
     }
 
     fn take_pending(&mut self) -> Vec<CaptureRequest> {
-        self.pending_bytes = 0;
         self.pending.drain(..).collect()
     }
 
@@ -162,11 +180,6 @@ impl CaptureProtocolState {
                 .iter()
                 .any(|name| name == &request.target.output_name)
         });
-        self.pending_bytes = self
-            .pending
-            .iter()
-            .map(|request| request.target.byte_len())
-            .sum();
         self.modern_sessions.retain(|session| {
             let source = session.source();
             modern::source_output(&source)
@@ -186,7 +199,6 @@ impl CaptureProtocolState {
 
     fn cancel(&mut self) {
         self.pending.clear();
-        self.pending_bytes = 0;
         self.modern_sessions.clear();
         for stream in self.wlr_stream_references.0.values_mut() {
             stream.capture = None;
@@ -203,11 +215,6 @@ impl CaptureProtocolState {
         frame: &smithay::reexports::wayland_protocols_wlr::screencopy::v1::server::zwlr_screencopy_frame_v1::ZwlrScreencopyFrameV1,
     ) {
         self.pending.retain(|request| !request.is_wlr_frame(frame));
-        self.pending_bytes = self
-            .pending
-            .iter()
-            .map(|request| request.target.byte_len())
-            .sum();
     }
 }
 
@@ -243,11 +250,16 @@ pub(crate) struct CaptureRequest {
 }
 
 impl CaptureRequest {
-    fn modern(target: CaptureTarget, buffer: CaptureBuffer, frame: Frame) -> Self {
+    fn modern(
+        target: CaptureTarget,
+        buffer: CaptureBuffer,
+        frame: Frame,
+        mode: CaptureMode,
+    ) -> Self {
         Self {
             target,
             buffer,
-            mode: CaptureMode::Immediate,
+            mode,
             kind: sweets_config::CaptureKind::Stream,
             completion: Some(CaptureCompletion::Modern(frame)),
         }
@@ -291,13 +303,14 @@ impl CaptureRequest {
         }
     }
 
-    pub(crate) fn fail(mut self, stopped: bool) {
+    /// Smithay reports a stopped session itself, so a client may retry after this
+    pub(crate) fn fail(mut self, target_changed: bool) {
         let Some(completion) = self.completion.take() else {
             return;
         };
         match completion {
-            CaptureCompletion::Modern(frame) => frame.fail(if stopped {
-                CaptureFailureReason::Stopped
+            CaptureCompletion::Modern(frame) => frame.fail(if target_changed {
+                CaptureFailureReason::BufferConstraints
             } else {
                 CaptureFailureReason::Unknown
             }),

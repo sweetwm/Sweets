@@ -482,6 +482,15 @@ impl State {
         snapshot
     }
 
+    /// how many frames an output has drawn, or `None` while it is switched off
+    pub(crate) fn drawn_frames(&self, output_name: &str) -> Option<u64> {
+        self.outputs
+            .iter()
+            .find(|registered| registered.output.name() == output_name)
+            .filter(|registered| registered.frame.is_active())
+            .map(|registered| registered.frame.submissions)
+    }
+
     pub(crate) fn frame_clock_snapshots(&self, now: Duration) -> Vec<IpcFrameClockSnapshot> {
         self.outputs
             .iter()
