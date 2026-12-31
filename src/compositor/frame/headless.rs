@@ -1,3 +1,5 @@
+use smithay::output::Output;
+
 use super::{FrameFailures, FrameOutcome, OutputFrame, RenderState, State};
 use crate::{
     backend::Backend,
@@ -6,7 +8,10 @@ use crate::{
 
 impl State {
     /// renders the selected outputs before accepting any sample from the round
-    pub(in crate::compositor) fn render_headless_outputs(&mut self) -> Result<(), RuntimeError> {
+    pub(in crate::compositor) fn render_headless_outputs(
+        &mut self,
+        only_output: Option<&Output>,
+    ) -> Result<(), RuntimeError> {
         let now = crate::frame::monotonic_now();
         let outputs = self.backend.outputs();
         if self.animation_profile_enabled() {
@@ -21,9 +26,10 @@ impl State {
         let targets = outputs
             .into_iter()
             .filter(|(output, _)| {
-                power
-                    .iter()
-                    .any(|(name, powered)| *powered && *name == output.name())
+                only_output.is_none_or(|selected| selected == output)
+                    && power
+                        .iter()
+                        .any(|(name, powered)| *powered && *name == output.name())
             })
             .map(|(output, _)| {
                 let target = self.output_frame_target(&output, now);
@@ -37,7 +43,7 @@ impl State {
             .iter()
             .map(|(output, _, _)| output.name())
             .collect::<Vec<_>>();
-        self.prepare_frame_round(now, &targets, &ready_outputs, true);
+        self.prepare_frame_round(now, &targets, &ready_outputs, only_output.is_none());
         let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
         let cursor = self.cursor_snapshot();
         let mode = self.display_mode();

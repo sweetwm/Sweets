@@ -521,7 +521,20 @@ impl State {
         // change to its caller - resuming a motion an action's capture froze
         // and did not use - so it is asked here rather than at every action.
         let shell = self.shell.take_presentation_redraw();
-        std::mem::take(&mut self.redraw_requested) || shell
+        let requested = std::mem::take(&mut self.redraw_requested) || shell;
+        if requested {
+            for output in &mut self.outputs {
+                output.cursor_moved = false;
+            }
+        }
+        requested
+    }
+
+    /// takes one output that only a moving cursor asked to draw again
+    pub(crate) fn take_cursor_redraw(&mut self) -> Option<smithay::output::Output> {
+        let output = self.outputs.iter_mut().find(|output| output.cursor_moved)?;
+        output.cursor_moved = false;
+        Some(output.output.clone())
     }
 
     pub(crate) fn take_resize_transaction_timer_update(
