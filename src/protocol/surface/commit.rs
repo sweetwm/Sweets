@@ -232,5 +232,6 @@ impl OutputHandler for State {
     fn output_bound(&mut self, output: Output, wl_output: WlOutput) {
         self.workspace_manager.output_bound(&output, &wl_output);
         self.foreign_toplevel.output_bound(&output, &wl_output);
+        self.track_bound_output(output, &wl_output);
     }
 }
