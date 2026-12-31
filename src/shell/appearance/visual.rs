@@ -237,7 +237,7 @@ impl ViewVisual {
 
     /// the opaque rectangle that replaces this view in a blocked capture.
     pub(in crate::shell) fn block_out_element(
-        &mut self,
+        &self,
         outer: LayoutRect,
         output_name: &str,
         exclusive_output: bool,

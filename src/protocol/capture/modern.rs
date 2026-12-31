@@ -23,7 +23,7 @@ use sweets_ipc::{
     CaptureProtocol, CaptureSnapshot, CaptureTarget as ObservedTarget, OutputId, WindowId,
 };
 
-use super::{CaptureBuffer, CaptureRequest, CaptureTarget, ModernOutput};
+use super::{CaptureBuffer, CaptureMode, CaptureRequest, CaptureTarget, ModernOutput};
 use crate::protocol::State;
 
 #[derive(Debug)]
@@ -37,11 +37,20 @@ enum Demand {
     Requested(Instant),
 }
 
+/// how often a session has asked for a picture
 #[derive(Default)]
-pub(super) struct WindowCaptureDemand(Cell<Demand>);
+pub(super) struct SessionDemand(Cell<Demand>);
 
-impl WindowCaptureDemand {
-    fn request(&self, now: Instant) {
+impl SessionDemand {
+    /// the first picture is a plain copy, so a screenshot never waits
+    fn mode(&self, stream: u64) -> CaptureMode {
+        match self.0.get() {
+            Demand::Empty => CaptureMode::Immediate,
+            Demand::Primed | Demand::Requested(_) => CaptureMode::Damage(stream),
+        }
+    }
+
+    pub(super) fn request(&self, now: Instant) {
         self.0.set(match self.0.get() {
             Demand::Empty => Demand::Primed,
             Demand::Primed | Demand::Requested(_) => Demand::Requested(now),
@@ -157,9 +166,6 @@ impl ImageCopyCaptureHandler for State {
     fn new_session(&mut self, session: Session) {
         let source = session.source();
         let target = if let Some(view) = source_view(&source) {
-            session
-                .user_data()
-                .insert_if_missing(WindowCaptureDemand::default);
             self.redraw_requested = true;
             ObservedTarget::Window(WindowId(view.number()))
         } else if let Some(output) = source_output(&source) {
@@ -168,6 +174,9 @@ impl ImageCopyCaptureHandler for State {
             tracing::debug!("capture session stopped because its source is gone");
             return;
         };
+        session
+            .user_data()
+            .insert_if_missing(SessionDemand::default);
         session.user_data().insert_if_missing(|| CaptureSnapshot {
             id: self.capture.next_stream(),
             target,
@@ -182,8 +191,12 @@ impl ImageCopyCaptureHandler for State {
     }
 
     fn frame(&mut self, session: &SessionRef, frame: Frame) {
-        let source = session.source();
-        let Some(mut target) = target_for(self, &source) else {
+        let data = session.user_data();
+        let (Some(mut target), Some(capture), Some(demand)) = (
+            target_for(self, &session.source()),
+            data.get::<CaptureSnapshot>(),
+            data.get::<SessionDemand>(),
+        ) else {
             frame.fail(CaptureFailureReason::Stopped);
             return;
         };
@@ -200,10 +213,10 @@ impl ImageCopyCaptureHandler for State {
                 return;
             }
         };
-        let request = CaptureRequest::modern(target, buffer, frame);
+        let request = CaptureRequest::modern(target, buffer, frame, demand.mode(capture.id));
         if let Some(request) = self.queue_capture(request) {
             request.fail(false);
-        } else if let Some(demand) = session.user_data().get::<WindowCaptureDemand>() {
+        } else {
             demand.request(Instant::now());
         }
     }
@@ -219,12 +232,6 @@ impl ImageCopyCaptureHandler for State {
                 Some(super::CaptureCompletion::Modern(pending)) if pending == &frame
             )
         });
-        self.capture.pending_bytes = self
-            .capture
-            .pending
-            .iter()
-            .map(|request| request.target.byte_len())
-            .sum();
     }
 
     fn session_destroyed(&mut self, session: SessionRef) {
@@ -242,10 +249,12 @@ mod tests {
 
     #[test]
     fn only_repeated_admitted_requests_keep_capture_pacing_live() {
-        let demand = WindowCaptureDemand::default();
+        let demand = SessionDemand::default();
         let now = Instant::now();
         let interval = Duration::from_millis(100);
+        assert_eq!(demand.mode(7), CaptureMode::Immediate);
         demand.request(now);
+        assert_eq!(demand.mode(7), CaptureMode::Damage(7));
         assert!(!demand.requested(now, interval));
 
         demand.request(now + interval);

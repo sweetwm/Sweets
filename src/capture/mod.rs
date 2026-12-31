@@ -67,6 +67,8 @@ pub(crate) enum CaptureOutcome {
 pub(crate) struct CaptureDamageTracker {
     tracker: OutputDamageTracker,
     clear_color: Option<[f32; 4]>,
+    /// the last drawn frame of its output this stream was compared with
+    pub(crate) seen_frame: Option<u64>,
 }
 
 impl CaptureDamageTracker {
@@ -74,6 +76,7 @@ impl CaptureDamageTracker {
         Self {
             tracker: OutputDamageTracker::new(target.buffer_size, target.scale(), target.transform),
             clear_color: None,
+            seen_frame: None,
         }
     }
 
@@ -111,6 +114,15 @@ impl CaptureEngine {
             *tracked = (target.clone(), CaptureDamageTracker::new(target));
         }
         &mut tracked.1
+    }
+
+    /// true when nothing was drawn since this stream last looked at this target
+    pub(crate) fn has_seen(&self, stream: u64, target: &CaptureTarget, frame: u64) -> bool {
+        self.trackers
+            .get(&stream)
+            .is_some_and(|(tracked, tracker)| {
+                tracked == target && tracker.seen_frame == Some(frame)
+            })
     }
 
     pub(crate) fn reset_stream_damage(&mut self, stream: u64) {
@@ -283,6 +295,7 @@ mod tests {
         let mut tracker = CaptureDamageTracker {
             tracker: OutputDamageTracker::new((400, 240), 1.0, Transform::Normal),
             clear_color: None,
+            seen_frame: None,
         };
         let scene: [SolidColorRenderElement; 0] = [];
         let first = [1.0, 0.0, 0.0, 1.0];
@@ -347,5 +360,13 @@ mod tests {
         engine.retain_streams(&[2]);
         assert_eq!(engine.trackers.len(), 1);
         assert!(engine.trackers.contains_key(&2));
+
+        engine.tracker(2, &first).seen_frame = Some(5);
+        assert!(engine.has_seen(2, &first, 5));
+        assert!(!engine.has_seen(2, &first, 6));
+        assert!(!engine.has_seen(2, &second, 5));
+        // a reload can change the picture without a drawn frame
+        engine.invalidate();
+        assert!(!engine.has_seen(2, &first, 5));
     }
 }

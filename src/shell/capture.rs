@@ -1,7 +1,7 @@
 use smithay::utils::{Logical, Point, Size};
 use sweets_config::BlockOutStyle;
 
-use crate::desktop::ViewId;
+use crate::{desktop::ViewId, layout::LayoutRect};
 
 use super::{SceneElement, SceneViewImage, ShellState};
 
@@ -59,16 +59,16 @@ impl ShellState {
         let block_out = purpose.block_out(frame.appearance().block_out());
         let elements = match block_out {
             Some(BlockOutStyle::Hide) => Vec::new(),
-            Some(BlockOutStyle::Black) => vec![SceneElement::Border(
-                crate::shell::appearance::visual::block_out_fill(
-                    smithay::backend::renderer::element::Id::new(),
-                    Default::default(),
-                    smithay::utils::Rectangle::from_size(projection.logical_size),
+            Some(BlockOutStyle::Black) => {
+                // the view's own ID, so an unchanged fill is no damage
+                let view = self.views.iter().find(|view| view.id() == view_id)?;
+                vec![SceneElement::Border(view.block_out_element(
+                    LayoutRect::new((0, 0), projection.logical_size.into()),
                     frame.output_name(),
                     false,
                     false,
-                ),
-            )],
+                ))]
+            }
             None => vec![SceneElement::Surface(surface)],
         };
         Some(ViewCaptureScene {

@@ -539,7 +539,7 @@ impl View {
 
     /// the opaque rectangle that replaces this view in a blocked capture
     pub(super) fn block_out_element(
-        &mut self,
+        &self,
         outer: LayoutRect,
         output_name: &str,
         exclusive_output: bool,

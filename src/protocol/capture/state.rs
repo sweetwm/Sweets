@@ -53,7 +53,7 @@ impl State {
     }
 
     pub(crate) fn active_capture_damage_streams(&self) -> Vec<u64> {
-        self.capture.active_wlr_streams()
+        self.capture.active_streams()
     }
 
     pub(crate) fn requeue_capture(&mut self, request: CaptureRequest) {
@@ -148,10 +148,22 @@ impl State {
             .modern_sessions
             .iter()
             .filter(|session| {
-                session
-                    .user_data()
-                    .get::<modern::WindowCaptureDemand>()
-                    .is_some_and(|demand| demand.requested(now, interval))
+                let data = session.user_data();
+                data.get::<sweets_ipc::CaptureSnapshot>()
+                    .zip(data.get::<modern::SessionDemand>())
+                    .is_some_and(|(capture, demand)| {
+                        // a request that still waits is asking for the next frame
+                        let waiting = CaptureMode::Damage(capture.id);
+                        if self
+                            .capture
+                            .pending
+                            .iter()
+                            .any(|request| request.mode == waiting)
+                        {
+                            demand.request(now);
+                        }
+                        demand.requested(now, interval)
+                    })
             })
             .filter_map(|session| modern::source_view(&session.source()))
             .collect()
@@ -254,12 +266,15 @@ impl State {
     }
 
     pub(super) fn queue_capture(&mut self, request: CaptureRequest) -> Option<CaptureRequest> {
-        let damage = matches!(request.mode, CaptureMode::Damage(_));
-        let result = self.capture.queue(request);
-        if damage && result.is_none() {
-            self.redraw_requested = true;
+        let refused = self.capture.queue(request);
+        if let Some(request) = &refused {
+            tracing::debug!(
+                output = request.target.output_name,
+                mode = ?request.mode,
+                "refused a capture request"
+            );
         }
-        result
+        refused
     }
 
     pub(super) fn capture_dma(&self, output_name: &str) -> Option<&CaptureDmaConfig> {
