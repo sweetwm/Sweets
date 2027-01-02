@@ -14,7 +14,11 @@ use smithay::{
     utils::{Buffer, Logical, Physical, Rectangle, Scale, Transform, user_data::UserDataMap},
 };
 
-use super::{geometry::physical_rect_from_precise_rounded_edges, gradient::fill_uniforms};
+use super::{
+    geometry::physical_rect_from_precise_rounded_edges,
+    gradient::fill_uniforms,
+    rounding::{drawn_outside_hole, outside_hole, untouched_hole},
+};
 use crate::shell::BorderFill;
 
 /// solid shadow paint already behind a partially covered owner pixel
@@ -67,6 +71,15 @@ pub(super) struct ShadowRenderElement {
 }
 
 impl ShadowRenderElement {
+    fn untouched_hole(&self) -> Rectangle<i32, Physical> {
+        untouched_hole(
+            self.hole,
+            self.hole_radius,
+            f64::from(self.scale),
+            self.geometry.loc,
+        )
+    }
+
     pub(super) fn solid_edge(&self) -> Option<ShadowEdge> {
         if !self.fill.is_solid() {
             return None;
@@ -146,7 +159,10 @@ impl Element for ShadowRenderElement {
         if commit == Some(self.commit) {
             DamageSet::default()
         } else {
-            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
+            let full = Rectangle::from_size(self.geometry(scale).size);
+            outside_hole(&[full], self.untouched_hole())
+                .into_iter()
+                .collect()
         }
     }
     fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
@@ -202,9 +218,10 @@ impl RenderElement<GlesRenderer> for ShadowRenderElement {
             .chain(fill_uniforms(self.fill, shape, f64::from(self.scale)))
             .collect(),
         );
+        let damage = drawn_outside_hole(damage, self.untouched_hole(), dst, element);
         let result = self
             .inner
-            .draw(frame, src, dst, damage, opaque_regions, cache);
+            .draw(frame, src, dst, &damage, opaque_regions, cache);
         frame.clear_tex_program_override();
         result
     }

@@ -126,7 +126,12 @@ impl ViewVisual {
             .zip(strip_geometries(outer, content))
             .enumerate()
             .map(|(index, (strip, geometry))| {
-                if strip.fill != fill || strip.width != width || strip.radius != radius {
+                let reshaped = strip.width != width || strip.radius != radius;
+                if reshaped {
+                    // a ring never damages its middle, so only a new element clears the old shape
+                    strip.id = Id::new();
+                }
+                if reshaped || strip.fill != fill {
                     strip.fill = fill;
                     strip.width = width;
                     strip.radius = radius;
@@ -175,6 +180,14 @@ impl ViewVisual {
             fill,
         };
         if self.shadow.parameters != Some(parameters) {
+            // like a reshaped ring, a reshaped shadow needs a new element
+            if self
+                .shadow
+                .parameters
+                .is_some_and(|last| ShadowFillParameters { fill, ..last } != parameters)
+            {
+                self.shadow.id = Id::new();
+            }
             self.shadow.parameters = Some(parameters);
             self.shadow.commit.increment();
         }
@@ -500,6 +513,40 @@ mod tests {
                 .map(|border| border.commit),
             Some(first_commit)
         );
+    }
+
+    #[test]
+    fn a_reshaped_ring_or_shadow_is_a_new_element_and_a_repainted_one_is_not() {
+        let mut visual = ViewVisual::new();
+        let outer = LayoutRect::new((10, 20), (308, 208));
+        let content = LayoutRect::new((14, 24), (300, 200));
+        let wide = LayoutRect::new((19, 29), (290, 190));
+        let black = BorderFill::solid(Color32F::BLACK);
+        let white = BorderFill::solid(Color32F::from([1.0; 4]));
+        let small = sweets_config::CornerRadius::uniform(12);
+        let large = sweets_config::CornerRadius::uniform(24);
+
+        let mut ring = |content, fill, radius| {
+            visual.elements(outer, content, fill, "test", radius)[0]
+                .id
+                .clone()
+        };
+        let first = ring(content, black, small);
+        assert_eq!(ring(content, white, small), first);
+        let widened = ring(wide, white, small);
+        assert_ne!(widened, first);
+        assert_ne!(ring(wide, white, large), widened);
+
+        let mut shadow = |fill, radius| {
+            let config = sweets_config::ShadowConfig::default();
+            let geometry = super::shadow::geometry(outer, content, radius, config);
+            visual
+                .shadow_element(Some(geometry), 2, fill, "test", false)
+                .map(|shadow| shadow.id)
+        };
+        let first = shadow(black, small);
+        assert_eq!(shadow(white, small), first);
+        assert_ne!(shadow(white, large), first);
     }
 
     #[test]
