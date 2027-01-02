@@ -9,11 +9,33 @@ use smithay::{
     utils::{Buffer, Physical, Rectangle, Size, Transform},
 };
 
+/// two ping-pong textures and the one-texel target whose framebuffer draws into them in turn
+#[derive(Debug)]
+pub(super) struct BlurTextures {
+    pub(super) images: [GlesTexture; 2],
+    pub(super) target: GlesTexture,
+}
+
+impl BlurTextures {
+    pub(super) fn new(
+        renderer: &mut GlesRenderer,
+        size: Size<i32, Buffer>,
+    ) -> Result<Self, GlesError> {
+        let primary = renderer.create_buffer(Fourcc::Abgr8888, size)?;
+        let scratch = renderer.create_buffer(Fourcc::Abgr8888, size)?;
+        configure_clamp(renderer, &[&primary, &scratch])?;
+        Ok(Self {
+            images: [primary, scratch],
+            target: renderer.create_buffer(Fourcc::Abgr8888, Size::from((1, 1)))?,
+        })
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct BlurResources {
     context: Option<ContextId<GlesTexture>>,
     size: Size<i32, Buffer>,
-    textures: Option<[GlesTexture; 2]>,
+    textures: Option<BlurTextures>,
     ready: bool,
     failure: Option<FailureKey>,
 }
@@ -36,31 +58,28 @@ impl BlurResources {
         let context = renderer.context_id();
         let reusable = self.context.as_ref() == Some(&context)
             && self.size == size
-            && self
-                .textures
-                .as_ref()
-                .is_some_and(|textures| textures.iter().all(|texture| texture.size() == size));
+            && self.textures.as_ref().is_some_and(|textures| {
+                textures.images.iter().all(|texture| texture.size() == size)
+            });
         if reusable {
             return Ok(());
         }
-        let primary = renderer.create_buffer(Fourcc::Abgr8888, size)?;
-        let scratch = renderer.create_buffer(Fourcc::Abgr8888, size)?;
-        configure_clamp(renderer, &[&primary, &scratch])?;
+        let textures = BlurTextures::new(renderer, size)?;
         self.context = Some(context);
         self.size = size;
-        self.textures = Some([primary, scratch]);
+        self.textures = Some(textures);
         self.ready = false;
         self.failure = None;
         Ok(())
     }
 
-    pub(super) fn textures_mut(&mut self) -> Option<&mut [GlesTexture; 2]> {
+    pub(super) fn textures_mut(&mut self) -> Option<&mut BlurTextures> {
         self.textures.as_mut()
     }
 
     pub(super) fn texture(&self) -> Option<&GlesTexture> {
         self.ready
-            .then(|| self.textures.as_ref().map(|textures| &textures[0]))
+            .then(|| self.textures.as_ref().map(|textures| &textures.images[0]))
             .flatten()
     }
 
