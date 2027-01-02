@@ -19,18 +19,14 @@ uniform vec2 inner_shape_size;
 uniform vec4 outer_radius;
 uniform vec4 inner_radius;
 float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float sweets_outside_hole(vec2 coords, vec2 size, vec4 corner_radius);
 vec4 sweets_border_fill(vec2 coords, vec2 size);
 
 void main() {
     vec2 shape = v_coords * element_size + shape_offset;
     float ring_alpha = sweets_rounding_alpha(shape, shape_size, outer_radius);
 
-    // Adapted from niri's border ring shader (GPL-3.0-or-later)
-    vec2 inner = shape - inner_shape_offset;
-    if (0.0 <= inner.x && inner.x <= inner_shape_size.x
-            && 0.0 <= inner.y && inner.y <= inner_shape_size.y) {
-        ring_alpha *= 1.0 - sweets_rounding_alpha(inner, inner_shape_size, inner_radius);
-    }
+    ring_alpha *= sweets_outside_hole(shape - inner_shape_offset, inner_shape_size, inner_radius);
 
     vec4 color = sweets_border_fill(shape, shape_size) * ring_alpha * alpha;
 #if defined(DEBUG_FLAGS)

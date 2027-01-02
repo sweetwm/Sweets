@@ -24,6 +24,15 @@ float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius) {
     return 1.0 - t * t * (3.0 - 2.0 * t);
 }
 
+// How much of a ring or shadow is left beside the hole in its middle.
+// The overview can put the hole's edge on the centre of a pixel, where rounding
+// would pick a side by how the damage is split. Such a pixel stays painted.
+float sweets_outside_hole(vec2 coords, vec2 size, vec4 corner_radius) {
+    vec2 inside = min(coords, size - coords);
+    return min(inside.x, inside.y) < 0.01
+        ? 1.0 : 1.0 - sweets_rounding_alpha(coords, size, corner_radius);
+}
+
 float sweets_coverage_behind_border(float coverage, float border_alpha) {
     if (border_alpha == 0.0 || coverage == 0.0 || coverage == 1.0)
         return coverage;
