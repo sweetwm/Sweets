@@ -646,6 +646,13 @@ fn layer_shadow_element(
         fill,
     };
     if record.shadow_parameters != Some(parameters) {
+        // like a reshaped ring, a reshaped shadow needs a new element
+        if record
+            .shadow_parameters
+            .is_some_and(|last| super::LayerShadowParameters { fill, ..last } != parameters)
+        {
+            record.shadow_id = smithay::backend::renderer::element::Id::new();
+        }
         record.shadow_parameters = Some(parameters);
         record.shadow_commit.increment();
     }

@@ -9,7 +9,9 @@ use smithay::{
         },
         utils::{CommitCounter, DamageSet, OpaqueRegions},
     },
-    utils::{Buffer, Logical, Physical, Rectangle, Scale, Size, Transform, user_data::UserDataMap},
+    utils::{
+        Buffer, Logical, Physical, Point, Rectangle, Scale, Size, Transform, user_data::UserDataMap,
+    },
 };
 
 use smithay::backend::renderer::element::{
@@ -270,6 +272,15 @@ impl RoundedBorderRenderElement {
             program,
         }
     }
+
+    fn hole(&self) -> Rectangle<i32, Physical> {
+        untouched_hole(
+            self.inner_shape,
+            self.inner_radius,
+            self.scale,
+            self.geometry.loc,
+        )
+    }
 }
 
 impl<E: Element> Element for RoundedRenderElement<E> {
@@ -450,7 +461,8 @@ impl Element for RoundedBorderRenderElement {
         if commit == Some(self.commit) {
             DamageSet::default()
         } else {
-            DamageSet::from_slice(&[Rectangle::from_size(self.geometry(scale).size)])
+            let full = Rectangle::from_size(self.geometry(scale).size);
+            outside_hole(&[full], self.hole()).into_iter().collect()
         }
     }
     fn opaque_regions(&self, _scale: Scale<f64>) -> OpaqueRegions<i32, Physical> {
@@ -558,9 +570,10 @@ impl RenderElement<GlesRenderer> for RoundedBorderRenderElement {
             .chain(fill_uniforms(self.fill, outer, self.scale))
             .collect(),
         );
+        let damage = drawn_outside_hole(damage, self.hole(), dst, element);
         let result = self
             .inner
-            .draw(frame, src, dst, damage, opaque_regions, cache);
+            .draw(frame, src, dst, &damage, opaque_regions, cache);
         frame.clear_tex_program_override();
         result
     }
@@ -834,6 +847,50 @@ fn fit_radius(radius: [f32; 4], width: f32, height: f32) -> [f32; 4] {
     radius.map(|radius| radius * reduction)
 }
 
+/// the part of a fill's hole that it never paints, relative to `origin`
+pub(super) fn untouched_hole(
+    hole: Rectangle<f64, Logical>,
+    radius: [f32; 4],
+    scale: f64,
+    origin: Point<i32, Physical>,
+) -> Rectangle<i32, Physical> {
+    let hole = physical_rect_from_precise_rounded_edges(hole, scale);
+    let radius = f64::from(radius.into_iter().fold(0.0, f32::max)) * scale;
+    // covers the smoothed edge, and half a pixel of rounding when a projection draws this at a tenth
+    let inset = radius.ceil() as i32 + 8;
+    Rectangle::new(
+        hole.loc - origin + Point::from((inset, inset)),
+        (
+            (hole.size.w - 2 * inset).max(0),
+            (hole.size.h - 2 * inset).max(0),
+        )
+            .into(),
+    )
+}
+
+pub(super) fn outside_hole(
+    rects: &[Rectangle<i32, Physical>],
+    hole: Rectangle<i32, Physical>,
+) -> Vec<Rectangle<i32, Physical>> {
+    Rectangle::subtract_rects_many(rects.iter().copied(), [hole])
+}
+
+/// the damage worth shading
+///
+/// A cropped or scaled element keeps all of it, because its damage no longer starts at `element`
+pub(super) fn drawn_outside_hole(
+    damage: &[Rectangle<i32, Physical>],
+    hole: Rectangle<i32, Physical>,
+    dst: Rectangle<i32, Physical>,
+    element: Rectangle<i32, Physical>,
+) -> Vec<Rectangle<i32, Physical>> {
+    if dst.size == element.size {
+        outside_hole(damage, hole)
+    } else {
+        damage.to_vec()
+    }
+}
+
 fn rounded_corner_bounds(
     shape: Rectangle<f64, Logical>,
     radius: [f32; 4],
@@ -880,8 +937,34 @@ mod tests {
 
     use super::{
         ExtraDamage, TextureRoundingMapping, expanded_radius, fit_radius, fitted_radius,
-        input_to_shape,
+        input_to_shape, physical_rect_from_precise_rounded_edges, untouched_hole,
     };
+
+    #[test]
+    fn untouched_hole_stays_clear_of_every_painted_pixel() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            for radius in [[0.0; 4], [12.0; 4], [3.0, 40.0, 0.0, 17.5]] {
+                let shape = Rectangle::new((13.0, 7.0).into(), (301.0, 203.0).into());
+                let hole = untouched_hole(shape, radius, scale, (0, 0).into());
+                let shape = physical_rect_from_precise_rounded_edges(shape, scale);
+                assert!(!hole.is_empty());
+                let corners = [
+                    (hole.loc.x - shape.loc.x, hole.loc.y - shape.loc.y),
+                    (
+                        shape.loc.x + shape.size.w - hole.loc.x - hole.size.w,
+                        shape.loc.y + shape.size.h - hole.loc.y - hole.size.h,
+                    ),
+                ];
+                let reach = radius.into_iter().fold(0.0, f32::max) * scale as f32;
+                for (x, y) in corners {
+                    // clear of the corner squares, and of half a pixel at a tenth of the size
+                    assert!(x.min(y) as f32 >= reach + 6.0, "{radius:?} at {scale}");
+                }
+            }
+        }
+        let small = Rectangle::from_size((20.0, 20.0).into());
+        assert!(untouched_hole(small, [12.0; 4], 1.0, (0, 0).into()).is_empty());
+    }
 
     #[test]
     fn oversized_radius_fits_without_corner_overlap() {
