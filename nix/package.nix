@@ -45,7 +45,7 @@ in
         # Git dependencies need a hash. Update it when the smithay rev in Cargo.toml changes:
         # set it to lib.fakeHash, build, and copy the hash from the error.
         outputHashes = {
-          "smithay-0.7.0" = "sha256-fsCvm84hvcjmbtIFzZDUd1PMjB1rkDZIDb0B/b+TCS0=";
+          "smithay-0.7.0" = "sha256-0D3FNSDIlHaPaiOWHwTbeHG811/fchNNccQhKA3QQCs=";
         };
       };
 
