@@ -21,18 +21,14 @@ uniform vec4 hole_radius;
 uniform float reach;
 uniform float power;
 float sweets_shadow_falloff(vec2 point, vec2 size, vec4 radius, float reach, float power);
-float sweets_rounding_alpha(vec2 coords, vec2 size, vec4 corner_radius);
+float sweets_outside_hole(vec2 coords, vec2 size, vec4 corner_radius);
 vec4 sweets_border_fill(vec2 coords, vec2 size);
 
 void main() {
     vec2 shape = v_coords * element_size + shape_offset;
     float falloff = sweets_shadow_falloff(shape, shape_size, corner_radius, reach, power);
 
-    vec2 hole = shape - hole_offset;
-    if (0.0 <= hole.x && hole.x <= hole_size.x
-            && 0.0 <= hole.y && hole.y <= hole_size.y) {
-        falloff *= 1.0 - sweets_rounding_alpha(hole, hole_size, hole_radius);
-    }
+    falloff *= sweets_outside_hole(shape - hole_offset, hole_size, hole_radius);
 
     vec4 color = sweets_border_fill(shape, shape_size) * falloff * alpha;
 #if defined(DEBUG_FLAGS)

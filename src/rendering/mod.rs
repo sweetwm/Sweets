@@ -1813,4 +1813,150 @@ mod tests {
         }
         eprintln!("gradient border geometry executed across integer and fractional phases");
     }
+
+    #[test]
+    fn shrunken_rings_and_shadows_look_the_same_however_damage_splits_them() {
+        use super::{
+            BorderFill, FillPixel, RenderTarget, SceneBorder, SceneOutput, prepare_border_element,
+        };
+        use crate::shell::SceneFillKind;
+        use smithay::{
+            backend::{
+                allocator::Fourcc,
+                renderer::{
+                    Bind, Color32F, ExportMem, Frame, Offscreen, Renderer,
+                    element::{
+                        Element, Id, RenderElement,
+                        utils::{
+                            CropRenderElement, Relocate, RelocateRenderElement,
+                            RescaleRenderElement,
+                        },
+                    },
+                    gles::GlesTexture,
+                    utils::CommitCounter,
+                },
+            },
+            utils::{Logical, Physical, Rectangle, Size, Transform},
+        };
+
+        let _gpu = super::RASTER_GPU
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(mut renderer) = super::surfaceless_renderer() else {
+            eprintln!("EGL surfaceless unavailable; shrunken ring raster lab skipped");
+            return;
+        };
+        let pixel = FillPixel::new();
+        let output = SceneOutput {
+            geometry: Rectangle::from_size((1920, 1080).into()),
+            name: "overview-test",
+            scale: 1.0,
+            transform: Transform::Normal,
+            clear_color: [0.0; 4],
+            target: RenderTarget::Display,
+            color: crate::color::description::ColorTarget::Sdr,
+        };
+        // the lower tile of a 1920x1080 scrolling overview, cut by the edge of the screen
+        let (tile, size) = ((480, 842), Size::<i32, Physical>::from((1920, 1080)));
+        let clip = Rectangle::new(tile.into(), (960, 238).into());
+        // at half size these odd widths put the edge of the hole on the centre of a pixel
+        for (kind, width, reach, contested_row) in [
+            (SceneFillKind::Ring, 9, 0, 850),
+            (
+                SceneFillKind::Shadow {
+                    reach: 15,
+                    power: 1,
+                    radius: sweets_config::CornerRadius::uniform(30),
+                },
+                0,
+                15,
+                845,
+            ),
+        ] {
+            let grown = |by: i32| {
+                Rectangle::<i32, Logical>::new(
+                    (8 - by, 8 - by).into(),
+                    (948 + 2 * by, 1064 + 2 * by).into(),
+                )
+            };
+            let border = SceneBorder {
+                id: Id::new(),
+                commit: CommitCounter::default(),
+                kind,
+                fill: BorderFill::from_config(Default::default()),
+                geometry: grown(reach),
+                shape: grown(0),
+                content: grown(-width),
+                content_radius: sweets_config::CornerRadius::uniform(21),
+                outer_radius: None,
+                width,
+                primary: true,
+                output_name: output.name.into(),
+                exclusive_output: false,
+                snapshot_owner: None,
+                special: false,
+                clip: None,
+            };
+            let element = prepare_border_element(&mut renderer, &pixel, &border, output)
+                .expect("fill upload")
+                .expect("shaped fill")
+                .element;
+            let element = RescaleRenderElement::from_element(element, (0, 0).into(), 0.5);
+            let element = RelocateRenderElement::from_element(element, tile, Relocate::Relative);
+            let element =
+                CropRenderElement::from_element(element, 1.0, clip).expect("visible part");
+            let dst = element.geometry(1.0.into());
+            let mut draw = |strip: i32| {
+                let damage = (0..dst.size.w)
+                    .step_by(strip as usize)
+                    .map(|x| {
+                        Rectangle::new(
+                            (x, 0).into(),
+                            (strip.min(dst.size.w - x), dst.size.h).into(),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let mut texture = Offscreen::<GlesTexture>::create_buffer(
+                    &mut renderer,
+                    Fourcc::Abgr8888,
+                    (1920, 1080).into(),
+                )
+                .expect("target");
+                let mut target = renderer.bind(&mut texture).expect("bound target");
+                let mut frame = renderer
+                    .render(&mut target, size, Transform::Normal)
+                    .expect("frame");
+                frame
+                    .clear(Color32F::TRANSPARENT, &[Rectangle::from_size(size)])
+                    .expect("clear");
+                element
+                    .draw(&mut frame, element.src(), dst, &damage, &[], None)
+                    .expect("draw");
+                frame.finish().expect("finish").wait().expect("sync");
+                drop(target);
+                let mapping = renderer
+                    .copy_texture(
+                        &texture,
+                        Rectangle::from_size((1920, 1080).into()),
+                        Fourcc::Abgr8888,
+                    )
+                    .expect("download");
+                renderer.map_texture(&mapping).expect("mapping").to_vec()
+            };
+            let whole = draw(dst.size.w);
+            // the window below starts on the next row, so nothing else covers this one
+            assert!(
+                whole[(contested_row * 1920 + 700) * 4 + 3] > 0,
+                "{kind:?} leaves a gap beside the window"
+            );
+            for strip in [1, 7, 64, 229] {
+                let changed = whole
+                    .iter()
+                    .zip(draw(strip))
+                    .filter(|(whole, split)| whole.abs_diff(*split) > 1)
+                    .count();
+                assert_eq!(changed, 0, "{kind:?} drawn in strips of {strip}");
+            }
+        }
+    }
 }
