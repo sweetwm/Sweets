@@ -38,7 +38,9 @@ impl From<smithay::backend::renderer::damage::Error<GlesError>> for CacheError {
 }
 
 use super::super::{
-    capture::render_passes, parameters::BlurParameters, resources::configure_clamp,
+    capture::render_passes,
+    parameters::BlurParameters,
+    resources::{BlurTextures, configure_clamp},
     shaders::BlurShaders,
 };
 use super::{
@@ -76,7 +78,7 @@ pub(crate) struct OptimizedBlurCache {
 struct Resources {
     key: ResourceKey,
     source: GlesTexture,
-    blur: Option<[GlesTexture; 2]>,
+    blur: Option<BlurTextures>,
     source_ready: bool,
     damage: OutputDamageTracker,
     ready: bool,
@@ -248,7 +250,7 @@ impl OptimizedBlurCache {
                 .as_ref()
                 .filter(|_| resources.ready)
                 .map(|blur| PreparedOptimizedBlur {
-                    texture: blur[0].clone(),
+                    texture: blur.images[0].clone(),
                     generation: self.generation,
                     context: resources.key.context.clone(),
                 }),
@@ -350,16 +352,13 @@ impl OptimizedBlurCache {
         let resources = self.resources.as_mut().expect("resources are prepared");
         let physical = Size::<i32, Physical>::from((resources.key.size.w, resources.key.size.h));
         if resources.blur.is_none() {
-            let primary = renderer.create_buffer(Fourcc::Abgr8888, resources.key.size)?;
-            let scratch = renderer.create_buffer(Fourcc::Abgr8888, resources.key.size)?;
-            configure_clamp(renderer, &[&primary, &scratch])?;
-            resources.blur = Some([primary, scratch]);
+            resources.blur = Some(BlurTextures::new(renderer, resources.key.size)?);
         }
         let blur = resources
             .blur
             .as_mut()
             .expect("blur textures were allocated above");
-        let mut target = renderer.bind(&mut blur[0])?;
+        let mut target = renderer.bind(&mut blur.images[0])?;
         let mut frame = renderer.render(&mut target, physical, Transform::Normal)?;
         frame.render_texture_from_to(
             &resources.source,
