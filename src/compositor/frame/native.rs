@@ -117,7 +117,12 @@ impl State {
             return Ok(NativeRenderStatus::default());
         }
         self.prepare_frame_round(now, &targets, &ready_outputs, only_output.is_none());
-        let surfaces = self.scene_elements(crate::capture::ScenePurpose::Display);
+        // a round without a ready output only marks the waiting ones due again, so it needs no scene
+        let surfaces = if ready_outputs.is_empty() {
+            Vec::new()
+        } else {
+            self.scene_elements(crate::capture::ScenePurpose::Display)
+        };
         let cursor = self.cursor_snapshot();
         let mode = self.display_mode();
         let fullscreen_outputs = self.primary_scanout_candidate_outputs();
